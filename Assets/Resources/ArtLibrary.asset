@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 06b936293ce1d62409536b8aecc06ef5, type: 3}
+  m_Name: ArtLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::GameArt.ArtLibrary
+  mapBackground: {fileID: 0}
+  combatBackground: {fileID: 21300000, guid: 0373d07c407d401ea85f57661a6943ec, type: 3}
+  portraits:
+  - key: Kael
+    sprite: {fileID: 21300000, guid: 021745de6eb04a2d9eb5ae557be013c9, type: 3}
+  - key: Brann
+    sprite: {fileID: 21300000, guid: e8e3fd3128754fcf94d1c7b1388f2cf1, type: 3}
+  - key: Lyra
+    sprite: {fileID: 21300000, guid: 4a5e87c7321248bc96b761a990bbe758, type: 3}
+  nodes:
+  - key: Combat
+    sprite: {fileID: 0}
+  - key: Elite
+    sprite: {fileID: 0}
+  - key: Rest
+    sprite: {fileID: 0}
+  - key: Shop
+    sprite: {fileID: 0}
+  - key: Event
+    sprite: {fileID: 0}
+  - key: Treasure
+    sprite: {fileID: 0}
+  - key: Boss
+    sprite: {fileID: 0}
+  cards:
+  - key: Slash
+    sprite: {fileID: 0}
+  - key: Heavy Blow
+    sprite: {fileID: 0}
+  - key: Double Cut
+    sprite: {fileID: 0}
+  - key: Battle Cry
+    sprite: {fileID: 0}
+  - key: Guard
+    sprite: {fileID: 0}
+  - key: Shield Bash
+    sprite: {fileID: 0}
+  - key: Sweep
+    sprite: {fileID: 0}
+  - key: Fortify
+    sprite: {fileID: 0}
+  - key: Spark
+    sprite: {fileID: 0}
+  - key: Quick Study
+    sprite: {fileID: 0}
+  - key: Focus Mind
+    sprite: {fileID: 0}
+  - key: Mana Surge
+    sprite: {fileID: 0}
+  - key: Mend
+    sprite: {fileID: 0}
+  - key: Dread
+    sprite: {fileID: 0}
+  equipment:
+  - key: Iron Blade
+    sprite: {fileID: 0}
+  - key: Steel Saber
+    sprite: {fileID: 0}
+  - key: Runed Edge
+    sprite: {fileID: 0}
+  - key: Leather Vest
+    sprite: {fileID: 0}
+  - key: Chain Mail
+    sprite: {fileID: 0}
+  - key: Warded Plate
+    sprite: {fileID: 0}
+  - key: Leather Pants
+    sprite: {fileID: 0}
+  - key: Chain Greaves
+    sprite: {fileID: 0}
+  - key: Warded Legs
+    sprite: {fileID: 0}
