@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using TMPro;
 using RunMap;
+using GameAudio;
 
 namespace Combat
 {
@@ -15,7 +16,7 @@ namespace Combat
     /// </summary>
     public class CombatManager : MonoBehaviour
     {
-        enum State { PlayerTurn, Busy, EnemyTurn, Over }
+        internal enum State { PlayerTurn, Busy, EnemyTurn, Over }
 
         [Header("Đội")]
         [SerializeField] int partyMaxHp = 80;
@@ -31,8 +32,7 @@ namespace Combat
 
         [Header("Sanity")]
         [SerializeField] float maxSanity = 100f;
-        [SerializeField] float sanityPerUnblocked = 3f;     // mỗi điểm sát thương lọt qua Block
-        [SerializeField] float sanityPerBlocked = 1.75f;    // mỗi điểm sát thương bị Block chặn
+        [SerializeField] float sanityPerUnblocked = 4.5f;   // mỗi điểm sát thương lọt qua Block; bị Block chặn thì không tăng
         [SerializeField] float dreadRelief = 30f;           // lá Dread giảm 30% của sanity tối đa
         [SerializeField] int dreadHoldPenalty = 2;          // mất máu cho mỗi lá Dread giữ cuối lượt
 
@@ -41,9 +41,13 @@ namespace Combat
         [SerializeField] Sprite enemySpriteB;
         [Tooltip("Để trống = dùng enemySpriteA")]
         [SerializeField] Sprite bossSprite;
+        [Tooltip("Biome dùng khi mở thẳng scene Combat để test (không có run). Trong run, biome do RunState chọn.")]
+        [SerializeField] Biome testBiome = Biome.Underdocks;
         [SerializeField] float weakMultiplier = 0.75f;
-        [SerializeField] float floorScaling = 0.15f;   // +15% HP/sát thương mỗi tầng
-        [SerializeField] float bossMultiplier = 1.5f;
+        [SerializeField] float floorScaling = 0.15f;   // +15% HP/sát thương mỗi tầng. Bot (sau phần A): 0.16 → thắng 24%; mục tiêu ~35% cho người mới
+        [SerializeField] float bossMultiplier = 1.5f;   // HP Boss. Bot: 1.4 (Elite ×1.27) → tổng thắng 42%, Boss thua 40%
+        [Tooltip("HP và sát thương của Elite (bot: 1.0 → thua 6%/mất 12% máu, 1.25 → 26%/29%, 1.2 (Bosun nhẹ hơn) → 10%/18%; mục tiêu ~15% / ~25%)")]
+        [SerializeField] float eliteMultiplier = 1.24f;   // 1.27 → Elite thua 19%, mất 25% máu (hơi gắt)
 
         [Header("Ultimate (thanh chung)")]
         [SerializeField] float ultMax = 5f;
@@ -68,26 +72,52 @@ namespace Combat
         [Header("Bố cục")]
         [SerializeField] float handY = -4.1f;
 
+        [Header("Epiphany")]
+        [Tooltip("Tỉ lệ lá vừa đánh bừng tỉnh (chọn 1 trong 3 biến thể). Hồi phục khỏi INSANE thì chắc chắn bừng tỉnh 1 lá.")]
+        [SerializeField, Range(0, 1)] internal float epiphanyChance = 0.05f;
+
+        [Header("Đồ rơi sau trận")]
+        [SerializeField, Range(0, 1)] float gearDropChance = 0.15f;
+        [SerializeField, Range(0, 1)] float eliteGearDropChance = 1f;
+        [Tooltip("Tỉ trọng Common / Rare / Epic")]
+        [SerializeField] int[] gearDropTiers = { 50, 38, 12 };   // 70/25/5 cũ: item hiệu ứng hầu như không rơi
+        [SerializeField] int[] eliteGearDropTiers = { 10, 60, 30 };
+
         [Header("Run")]
         [SerializeField] string mapScene = "Map";
-        [SerializeField] int goldMin = 15;
-        [SerializeField] int goldMax = 25;
+        [SerializeField] int goldMin = 12;   // bot: 15–25 → dư ~277 Gold cuối run
+        [SerializeField] int goldMax = 20;
         [SerializeField] float playLineY = -1.6f;  // kéo bài không cần mục tiêu lên trên vạch này để đánh
 
-        State state = State.Busy;
+        internal State state = State.Busy;
         Camera cam;
 
-        Party party;
-        HeroUnit[] heroes;
-        readonly List<Enemy> enemies = new List<Enemy>();
+        internal Party party;
+        internal HeroUnit[] heroes;
+        internal readonly List<Enemy> enemies = new List<Enemy>();
         CardData[] dreadCards;
 
-        readonly List<CardData> drawPile = new List<CardData>();
-        readonly List<CardData> discardPile = new List<CardData>();
-        readonly List<CardObject> hand = new List<CardObject>();
-        int energy;
+        internal readonly List<CardData> drawPile = new List<CardData>();
+        internal readonly List<CardData> discardPile = new List<CardData>();
+        internal readonly List<CardObject> hand = new List<CardObject>();
+        internal int energy;
+        internal bool lootOpen;  // panel thưởng sau trận (chọn lá, đồ rơi) đang mở: chưa cho click về map
+        internal int combo;  // số lá Attack đã đánh trong lượt (cả đội)
         int turn;
-        float ultPoints;
+        readonly Dictionary<CardData, int> deckIndex = new Dictionary<CardData, int>(); // lá trong trận → vị trí trong RunState.Deck
+        readonly List<CardData> pendingEpiphany = new List<CardData>();
+        readonly HashSet<CardData> divineEpiphany = new HashSet<CardData>(); // lá đang chờ bừng tỉnh chắc chắn có Divine
+        /// <summary>Bot tự chơi (Editor/AutoPlayBot) gán để chọn biến thể Epiphany thay cho click chuột; null = người chơi chọn.</summary>
+        internal static System.Func<List<CardData>, CardData> AutoEpiphany;
+        internal float ultPoints;
+
+        // Tooltip keyword cạnh lá đang rê chuột + khung gợi ý hướng dẫn (GameUI.Hints)
+        SpriteRenderer tipBg, hintBg;
+        TextMeshPro tipText, hintText;
+        CardObject tipFor;
+        CardData tipData;
+        string hintShown;
+        const float TipW = 3.3f;
 
         // Kéo thả
         CardObject hovered, dragging;
@@ -96,17 +126,20 @@ namespace Combat
         SpriteRenderer arrowHead;
 
         // Giao diện
-        TextMeshPro energyText, drawText, discardText, bannerText, endTurnText;
+        TextMeshPro energyText, comboText, drawText, discardText, bannerText, endTurnText;
         // Sprite UI (Resources/UI/Combat). null = dùng hình khối cũ
         SpriteRenderer bannerBg;
         static readonly Vector2 BannerBox = new Vector2(9f, 1.7f);
         static readonly Vector2 PileBox = new Vector2(1.25f, 1.25f);
+        static bool OverPile(Vector3 mp, Vector3 pile) =>
+            Mathf.Abs(mp.x - pile.x) <= PileBox.x / 2f && Mathf.Abs(mp.y - pile.y) <= PileBox.y / 2f;
         SpriteRenderer endTurnBg;
         Collider2D endTurnHitbox;
         GameObject overlay;
         TextMeshPro overlayText;
         // Nhân vật và quái đứng trên mép trước sàn đá của ảnh nền
         const float FloorY = -2.5f, UnitScale = 1.5f;
+        const float AttackSfxVolume = 0.4f;   // tiếng đòn đánh của hero (thud) khá to, chỉnh tại đây
         static readonly Vector2 HeroSize = new Vector2(1.4f, 1.9f) * UnitScale;
         Vector3 energyPos = new Vector3(0f, -5.2f, 0);          // số năng lượng sát mép đáy, dưới dòng mô tả của lá bài
         Vector3 drawPilePos = new Vector3(-8.75f, -0.3f, 0);    // mép trái, ngang giữa (lùi vào để không bị cắt mép)
@@ -123,9 +156,9 @@ namespace Combat
         void Start()
         {
             cam = Camera.main;
-            ShapeFactory.MakeBackground(cam, GameArt.ArtLibrary.CombatBackground);
-            if (RunState.Active) RunState.ResumeScene = SceneManager.GetActiveScene().name; // Continue giữa trận = đánh lại trận này
             GameUI.EquipmentScreen.Spawn();
+            GameUI.DeckScreen.Spawn();
+            GameUI.Hints.ClearQueue();
             dreadCards = new CardData[HeroInfo.Count];
             for (int i = 0; i < HeroInfo.Count; i++)
                 dreadCards[i] = CardLibrary.Dread((Hero)i, dreadRelief, dreadHoldPenalty);
@@ -134,7 +167,16 @@ namespace Combat
             BuildHud();
             BuildArrow();
 
-            drawPile.AddRange(RunState.Deck != null ? RunState.Deck.ConvertAll(c => c.Clone()) : CardLibrary.TeamDeck());
+            if (RunState.Deck != null)
+            {
+                for (int i = 0; i < RunState.Deck.Count; i++)
+                {
+                    var c = RunState.Deck[i].Clone();
+                    deckIndex[c] = i;
+                    drawPile.Add(c);
+                }
+            }
+            else drawPile.AddRange(CardLibrary.TeamDeck());
             Shuffle(drawPile);
 
             StartCoroutine(StartPlayerTurn());
@@ -181,6 +223,12 @@ namespace Combat
                 h.Build((Hero)i, sp, HeroSize, maxSanity, portraitPos[i], UnitScale);
                 if (heroPanicSprites != null && i < heroPanicSprites.Length) h.SetPanicSprite(heroPanicSprites[i]);
                 if (heroUltSprites != null && i < heroUltSprites.Length) h.SetUltSprite(heroUltSprites[i]);
+                if (RunState.Sanity != null) // Sanity / INSANE mang từ trận trước trong run
+                {
+                    h.sanity = RunState.Sanity[i] * maxSanity;
+                    h.insane = RunState.Insane[i];
+                    h.Refresh();
+                }
                 heroes[i] = h;
                 party.heroes[i] = h;
             }
@@ -191,26 +239,43 @@ namespace Combat
             int floor = RunState.Current?.floor ?? 0;
             int bossFloor = RunState.Map != null ? RunState.Map.floors.Count - 1 : 9;
             float m = 1f + floorScaling * 9f * floor / Mathf.Max(1, bossFloor);
-            if (type == NodeType.Boss)
+            // Bốc một trận theo biome của run (EnemyRoster). 3 hàng phòng đầu Act chỉ gặp trận dễ.
+            var biome = RunState.Active ? RunState.Biome : testBiome;
+            bool weakFight = RunState.Current != null && RunState.Map != null &&
+                             RunState.Current.floor - RunState.Map.FirstRoomFloor < EnemyRoster.WeakRows;
+            string[] group = EnemyRoster.Pick(biome, type, weakFight);
+            var bg = EnemyRoster.Background(biome, type, group) ?? GameArt.ArtLibrary.CombatBackground;
+            // Neo vào giữa party (Brann) trên mặt sàn để chân nhân vật đứng đúng chỗ sàn vẽ trong ảnh
+            ShapeFactory.MakeBackground(cam, bg, EnemyRoster.FloorAnchor(bg), new Vector2(heroPos[1].x, FloorY));
+            float[] xs = EnemyRoster.Slots(group.Length);
+            // Cụm HUD trên đầu mỗi quái không được rộng hơn khoảng cách tới quái bên cạnh (chừa 0.25 khe hở)
+            float hudWidth = xs.Length > 1 ? xs[1] - xs[0] - 0.25f : float.MaxValue;
+            for (int i = 0; i < group.Length; i++)
             {
-                var boss = SpawnEnemy("Slime King", Mathf.RoundToInt(120 * m * bossMultiplier), new Color(0.9f, 0.7f, 0.2f),
-                    bossSprite != null ? bossSprite : enemySpriteA, new Vector3(4.7f, 0, 0),
-                    Scaled(m, Intent.Attack(10), Intent.Defend(15), Intent.Attack(4, 3)), new Vector2(4f, 3.4f));
-                boss.phase2 = Scaled(m, Intent.Buff(3), Intent.Attack(16), Intent.Attack(6, 3), Intent.Defend(10));
-                enemies.Add(boss);
-                return;
+                var d = EnemyRoster.Defs[group[i]];
+                bool elite = type == NodeType.Elite;
+                float hpMul = type == NodeType.Boss ? m * bossMultiplier : elite ? m * eliteMultiplier : m;
+                float atkMul = elite ? m * eliteMultiplier : m;
+                var e = SpawnEnemy(d.name, Mathf.RoundToInt(d.hp * hpMul), d.color, EnemySprite(d),
+                    new Vector3(xs[i], 0, 0), Scaled(atkMul, d.pattern), d.size, hudWidth, d.breathe);
+                if (d.phase2 != null) e.phase2 = Scaled(atkMul, d.phase2);
+                e.lure = d.lure;
+                if (d.sway > 0f) e.Sway(d.sway);
+                enemies.Add(e);
             }
-            if (type == NodeType.Elite)
+        }
+
+        /// <summary>Ảnh riêng trong Resources/Enemies/; chưa có thì dùng ô sprite A/B/Boss gán trong Inspector.</summary>
+        Sprite EnemySprite(EnemyDef d)
+        {
+            var s = EnemyRoster.LoadSprite(d);
+            if (s != null) return s;
+            return d.fallback switch
             {
-                enemies.Add(SpawnEnemy("Elder Slime", Mathf.RoundToInt(75 * m), new Color(0.55f, 0.28f, 0.7f), enemySpriteA,
-                    new Vector3(4.7f, 0, 0), Scaled(m, Intent.Buff(3), Intent.Attack(14), Intent.Defend(12), Intent.Attack(6, 3)),
-                    new Vector2(3.4f, 2.9f)));
-                return;
-            }
-            enemies.Add(SpawnEnemy("Moss Slime", Mathf.RoundToInt(30 * m), new Color(0.45f, 0.75f, 0.3f), enemySpriteA,
-                new Vector3(2.0f, 0, 0), Scaled(m, Intent.Attack(6), Intent.Defend(6), Intent.Attack(3, 2))));
-            enemies.Add(SpawnEnemy("Ember Slime", Mathf.RoundToInt(24 * m), new Color(0.85f, 0.35f, 0.25f), enemySpriteB,
-                new Vector3(6.5f, 0, 0), Scaled(m, Intent.Buff(2), Intent.Attack(7), Intent.Attack(5))));
+                SpriteSlot.B => enemySpriteB,
+                SpriteSlot.Boss => bossSprite != null ? bossSprite : enemySpriteA,
+                _ => enemySpriteA,
+            };
         }
 
         /// <summary>Nhân sát thương/Block theo tầng; Buff giữ nguyên vì Strength đã cộng dồn mỗi lần.</summary>
@@ -220,7 +285,9 @@ namespace Combat
             for (int i = 0; i < list.Count; i++)
             {
                 var it = list[i];
-                if (it.type != IntentType.Buff) it.value = Mathf.RoundToInt(it.value * m);
+                // chỉ nhân sát thương / giáp / Sanity; Buff, số lá Brine, số lượt Weak giữ nguyên
+                if (it.type == IntentType.Attack || it.type == IntentType.Defend || it.type == IntentType.Scream)
+                    it.value = Mathf.RoundToInt(it.value * m);
                 list[i] = it;
             }
             return list;
@@ -232,14 +299,15 @@ namespace Combat
             foreach (var h in heroes) fx(h.transform.position);
         }
 
-        Enemy SpawnEnemy(string name, int hp, Color color, Sprite sprite, Vector3 pos, List<Intent> pattern, Vector2? size = null)
+        Enemy SpawnEnemy(string name, int hp, Color color, Sprite sprite, Vector3 pos, List<Intent> pattern, Vector2? size = null,
+            float hudWidth = float.MaxValue, float breathe = 0.05f)
         {
             var s = (size ?? new Vector2(2f, 1.7f)) * UnitScale;
             var go = new GameObject(name);
             go.transform.position = new Vector3(pos.x, FloorY + s.y / 2f, 0); // đáy thân chạm sàn
             var e = go.AddComponent<Enemy>();
             e.weakMultiplier = weakMultiplier;
-            e.Setup(name, hp, color, sprite, s, pattern);
+            e.Setup(name, hp, color, sprite, s, pattern, hudWidth, breathe);
             return e;
         }
 
@@ -275,18 +343,44 @@ namespace Combat
             ShapeFactory.MakeText(hud, "DiscardLabel", "Discard", 2f, Color.white,
                 discardPilePos + Vector3.up * 0.8f, 51, new Vector2(1.5f, 0.4f));
 
+            comboText = ShapeFactory.MakeText(hud, "ComboText", "", 3f, new Color(1f, 0.6f, 0.3f),
+                discardPilePos + Vector3.down * 1.5f, 51, new Vector2(2f, 0.6f), FontStyles.Bold);
+            comboText.outlineWidth = 0.25f;
+            comboText.outlineColor = Color.black;
+
             // Nút kết thúc lượt
             // Nút tròn lớn góc dưới phải
             var btnPos = new Vector3(8.35f, -4.25f, 0);
-            ShapeFactory.MakeSprite(hud, "EndTurnRing", ShapeFactory.Circle, GameUI.DungeonTheme.Bronze,
-                new Vector2(1.75f, 1.75f), btnPos, 49);
-            endTurnBg = ShapeFactory.MakeSprite(hud, "EndTurnButton", ShapeFactory.Circle, GameUI.DungeonTheme.Ember,
-                new Vector2(1.6f, 1.6f), btnPos, 50);
+            bool endArt = CombatArt.Get("end_turn") != null;   // ảnh đã có sẵn vành đồng
+            if (!endArt)
+                ShapeFactory.MakeSprite(hud, "EndTurnRing", ShapeFactory.Circle, GameUI.DungeonTheme.Bronze,
+                    new Vector2(1.75f, 1.75f), btnPos, 49);
+            endTurnBg = CombatArt.Make(hud, "EndTurnButton", "end_turn", ShapeFactory.Circle, GameUI.DungeonTheme.Ember,
+                Vector2.one * (endArt ? 1.75f : 1.6f), btnPos, 50);
             endTurnHitbox = endTurnBg.gameObject.AddComponent<CircleCollider2D>();
             endTurnText = ShapeFactory.MakeText(hud, "EndTurnText", "END", 4f, Color.white,
                 btnPos, 51, new Vector2(1.6f, 0.8f), FontStyles.Bold);
 
             BuildUltimateBar(hud);
+
+            tipBg = ShapeFactory.MakeSprite(hud, "TipBg", ShapeFactory.Plate, new Color(0.08f, 0.07f, 0.07f, 0.95f),
+                new Vector2(TipW, 1f), Vector3.zero, 250);
+            tipText = ShapeFactory.MakeText(tipBg.transform, "TipText", "", 1.9f, Color.white, Vector3.zero, 251,
+                new Vector2(TipW - 0.3f, 1f));
+            tipText.alignment = TextAlignmentOptions.TopLeft;
+            CombatArt.Reskin(tipBg, "tooltip_box");
+            tipBg.gameObject.SetActive(false);
+
+            // Góc trên phải: chân dung đội ở trên trái, banner lượt ở giữa (banner vẽ đè lên khi hiện)
+            hintBg = ShapeFactory.MakeSprite(hud, "HintBg", ShapeFactory.Plate, new Color(0.1f, 0.08f, 0.06f, 0.96f),
+                new Vector2(8.4f, 1.5f), new Vector3(4.3f, 4.1f, 0), 260);
+            hintText = ShapeFactory.MakeText(hintBg.transform, "HintText", "", 2.1f, Color.white, Vector3.zero, 261,
+                new Vector2(8f, 1.35f));
+            hintText.enableAutoSizing = true;
+            hintText.fontSizeMin = 1.3f;
+            hintText.fontSizeMax = 2.1f;
+            CombatArt.Reskin(hintBg, "tooltip_box");
+            hintBg.gameObject.SetActive(false);
 
             bannerText = ShapeFactory.MakeText(hud, "Banner", "", 7f, Color.white,
                 new Vector3(0, 3.6f, 0), 300, new Vector2(14, 1.5f), FontStyles.Bold);
@@ -373,16 +467,27 @@ namespace Combat
         {
             state = State.Busy;
             turn++;
-            party.ClearBlock();
+            StartTurnItemFx();
+            StartTurnStatuses();
             energy = maxEnergy;
+            combo = 0;
+            Sfx.Play(Sfx.TurnPlayer);
             yield return ShowBanner(turn == 1 ? "Battle Start" : "Your Turn");
             AddUlt(ultPerTurn); // +1 mỗi lượt, kể cả lượt đầu
             yield return DrawTurnHand();
             state = State.PlayerTurn;
             RefreshUi();
+            if (turn == 1)
+            {
+                GameUI.Hints.Request("play", "Drag a card upward to play it. Attacks must be dropped on an enemy. " +
+                    "The number in the corner is its Energy cost - you get 3 Energy each turn.");
+                GameUI.Hints.Request("intent", "The icon above each enemy shows what it will do on its turn. Plan your Block around it.");
+                GameUI.Hints.Request("endturn", "Press END when you're done. Cards left in hand are discarded, " +
+                    "and Block resets at the start of your next turn.");
+            }
         }
 
-        void EndPlayerTurn()
+        internal void EndPlayerTurn()
         {
             if (state != State.PlayerTurn) return;
             StartCoroutine(EnemyTurn());
@@ -407,25 +512,48 @@ namespace Combat
                 }
             }
 
-            // Bỏ hết bài trên tay
+            EndTurnItemFx();
+            if (party.weak > 0) { party.weak--; party.Refresh(); } // Weak của đội hết sau lượt người chơi bị ảnh hưởng
+
+            // Bỏ hết bài trên tay, trừ lá Retain
             foreach (var c in hand.ToArray())
             {
+                if (c.Shown.retain) continue;
                 yield return DiscardCard(c, false);
                 yield return new WaitForSeconds(0.05f);
             }
 
+            Sfx.Play(Sfx.TurnEnemy);
             yield return ShowBanner("Enemy Turn");
 
             foreach (var e in enemies)
             {
                 if (e.IsDead) continue;
                 e.ClearBlock();
-                yield return EnemyAct(e);
-                e.TickWeak();
+                if (e.bleed > 0)
+                {
+                    e.LoseHp(e.bleed, "Bleed");
+                    e.bleed--;
+                    e.Refresh();
+                    yield return new WaitForSeconds(0.25f);
+                }
+                if (!e.IsDead)
+                {
+                    yield return EnemyAct(e);
+                    e.TickWeak();
+                }
+                HandleDeaths(true);   // chết vì Bleed / Thorns
                 yield return new WaitForSeconds(0.25f);
                 if (party.IsDead)
                 {
                     yield return GameOver(false);
+                    yield break;
+                }
+                if (enemies.TrueForAll(x => x.IsDead))
+                {
+                    yield return new WaitForSeconds(0.3f);
+                    yield return ResolveEpiphanies();
+                    yield return GameOver(true);
                     yield break;
                 }
             }
@@ -433,27 +561,59 @@ namespace Combat
             foreach (var e in enemies)
                 if (!e.IsDead) e.RollIntent();
 
+            // Hồi phục giữa lượt quái (Lantern Keeper, Warden's Plate) cũng được chọn Epiphany ngay, không chờ lá kế tiếp
+            yield return ResolveEpiphanies();
             yield return StartPlayerTurn();
         }
 
-        IEnumerator EnemyAct(Enemy e)
+        internal IEnumerator EnemyAct(Enemy e)
         {
             var intent = e.current;
             switch (intent.type)
             {
                 case IntentType.Attack:
+                {
+                    // Cả đòn (mọi hit) nhắm hero đã báo trên intent (Taunt → Brann).
+                    // Sanity cộng 1 lần theo tổng máu mất; phần bị Block chặn không tính.
+                    var target = TargetOf(e);
+                    int lost = 0;
                     for (int i = 0; i < Mathf.Max(1, intent.times); i++)
                     {
-                        if (party.IsDead) break;
-                        // Đánh ngẫu nhiên 1 người (kể cả người đang điên), không báo trước
-                        var target = heroes[Random.Range(0, heroes.Length)];
+                        if (party.IsDead || e.IsDead) break;
                         yield return e.Lunge(target.transform.position);
                         CombatFx.Slash(target.transform.position);
-                        var r = party.TakeHit(target, e.AttackDamage());
+                        var r = party.TakeHit(target, e.AttackDamage(), intent.times > 1);
                         if (r.lost > 0) CombatFx.Shake(0.12f);
-                        AddSanity(target, r.lost * sanityPerUnblocked + r.blocked * sanityPerBlocked);
+                        else if (r.blocked > 0) OnHitFullyBlocked(target);
+                        lost += r.lost;
+                        if (party.thorns > 0) e.TakeDamage(party.thorns);   // Thorns: phản đòn mỗi hit
                         yield return new WaitForSeconds(0.3f);
                     }
+                    AddSanity(target, lost * sanityPerUnblocked);
+                    if (lost > 0) OnAllyLostHp(target);
+                    break;
+                }
+                case IntentType.Scream:
+                    FloatingText.Spawn(e.transform.position + Vector3.up * 1.4f, "Scream!", new Color(0.9f, 0.5f, 1f), 4f);
+                    Sfx.Play(Sfx.Scream);
+                    CombatFx.Buff(e.transform.position, e.Visual);
+                    foreach (var h in heroes) AddSanity(h, intent.value);
+                    yield return new WaitForSeconds(0.4f);
+                    break;
+                case IntentType.Curse:
+                    for (int i = 0; i < Mathf.Max(1, intent.value); i++) discardPile.Add(CardLibrary.Brine());
+                    FloatingText.Spawn(discardPilePos + Vector3.up * 1.4f, $"+{intent.value} Brine", new Color(0.7f, 0.6f, 0.9f), 3.5f);
+                    Sfx.Play(Sfx.Curse);
+                    CombatFx.Buff(e.transform.position, e.Visual);
+                    yield return new WaitForSeconds(0.35f);
+                    break;
+                case IntentType.Weaken:
+                    party.weak += intent.value;
+                    party.Refresh();
+                    FloatingText.Spawn(party.transform.position + Vector3.up * 0.8f, $"Weak {intent.value}", new Color(0.6f, 0.85f, 1f), 3.5f);
+                    Sfx.Play(Sfx.Curse);
+                    CombatFx.Buff(e.transform.position, e.Visual);
+                    yield return new WaitForSeconds(0.35f);
                     break;
                 case IntentType.Defend:
                     e.GainBlock(intent.value);
@@ -470,26 +630,46 @@ namespace Combat
 
         // ───────────────────────── Sanity ─────────────────────────
 
-        void AddSanity(HeroUnit h, float amount)
+        internal void AddSanity(HeroUnit h, float amount)
         {
             amount *= 1f - RunState.GearOf(h.id).SanityResist; // kháng sanity từ áo + quần
             if (h.insane || amount <= 0) return; // đang điên thì không tăng thêm
+            float before = amount;
+            amount = party.AbsorbSanity(amount);   // Ward chặn trước
+            if (amount < before)
+                FloatingText.Spawn(h.transform.position + Vector3.up * 1.8f, $"Ward -{before - amount:0.#}", new Color(0.73f, 0.65f, 1f), 3f);
+            if (amount <= 0) { RefreshUi(); return; }
             h.sanity = Mathf.Min(h.maxSanity, h.sanity + amount);
+            GameUI.ConceptPopup.Request(GameUI.ConceptPopup.Sanity);
             FloatingText.Spawn(h.transform.position + Vector3.up * 1.4f, $"+{amount:0.#} Sanity",
                 new Color(0.8f, 0.55f, 1f), 3f);
-            if (h.sanity >= h.maxSanity - 0.001f)
+            if (h.sanity >= h.maxSanity - 0.001f) GoInsane(h);
+            h.Refresh();
+            RefreshUi();
+        }
+
+        void GoInsane(HeroUnit h)
+        {
+            h.insane = true;
+            h.sanity = h.maxSanity;
+            GameUI.ConceptPopup.Request(GameUI.ConceptPopup.Insane);
+            GameUI.ConceptPopup.Request(GameUI.ConceptPopup.Scars);   // vết sẹo thêm ngay bên dưới
+            FloatingText.Spawn(h.transform.position + Vector3.up * 2f, "BREAKDOWN!", new Color(0.9f, 0.3f, 1f), 5f);
+            Sfx.Play(Sfx.Insane);
+            RunState.AddScar((int)h.id);   // vết sẹo theo suốt run
+            if (h.id == Hero.Kael && !berserkUsed && RunState.GearOf(Hero.Kael).Has(ItemFx.BerserkerGreaves))
             {
-                h.insane = true;
-                h.sanity = h.maxSanity;
-                FloatingText.Spawn(h.transform.position + Vector3.up * 2f, "BREAKDOWN!", new Color(0.9f, 0.3f, 1f), 5f);
-                RefreshHandCards();
+                berserkUsed = true;
+                ItemProc("Berserker Greaves");
+                party.GainStrength(3);
             }
+            RefreshHandCards();
             h.Refresh();
             RefreshUi();
         }
 
         /// <summary>Giảm sanity. Người đang điên về 0 thì hồi phục và được Ultimate miễn phí.</summary>
-        void ReduceSanity(HeroUnit h, float amount)
+        internal void ReduceSanity(HeroUnit h, float amount)
         {
             if (amount <= 0 || h.sanity <= 0) return;
             h.sanity = Mathf.Max(0, h.sanity - amount);
@@ -502,7 +682,16 @@ namespace Combat
                 h.freeUlt = true;
                 FloatingText.Spawn(h.transform.position + Vector3.up * 2f, "Recovered! Free Ultimate",
                     new Color(1f, 0.85f, 0.3f), 4f);
+                CombatFx.Recover(h.Visual.GetComponent<SpriteRenderer>());
+                Sfx.Play(Sfx.Recover);
+                QueueRecoveryEpiphany(h.id);
                 RefreshHandCards();
+                if (RunState.SetCount(EquipmentSets.LanternKeeper) >= 3)
+                {
+                    ItemProc("Lantern Keeper");
+                    AddUlt(1f);
+                    foreach (var o in heroes) if (o != h) ReduceSanity(o, 20f);
+                }
             }
             h.Refresh();
             RefreshUi();
@@ -510,7 +699,201 @@ namespace Combat
 
         /// <summary>Lá của người đang điên hiển thị thành Dread; hồi phục thì trở lại lá gốc.</summary>
         CardData ShownFor(CardData baseCard) =>
-            heroes[(int)baseCard.owner].insane ? dreadCards[(int)baseCard.owner] : baseCard;
+            !baseCard.neutral && heroes[(int)baseCard.owner].insane ? dreadCards[(int)baseCard.owner] : baseCard;
+
+        /// <summary>Trang bị cộng vào lá: của chủ lá; lá Neutral không có chủ nên không được cộng.</summary>
+        static HeroGear GearFor(CardData c) => c.neutral ? HeroGear.None : RunState.GearOf(c.owner);
+
+        // ───────────────────────── Hiệu ứng trang bị ─────────────────────────
+        // Số liệu ở đây phải khớp fxText trong EquipmentLibrary và EquipmentSets.Bonus.
+
+        bool sabreUsed, danceDrawUsed, danceEnergyUsed, sageUsed, axeUsed; // 1 lần mỗi lượt người chơi
+        internal Enemy vowEnemy;    // Guardian's Vow: quái đã bị đổi mục tiêu trong lượt này
+        internal bool tauntActive;  // Taunt: mọi đòn trong lượt này nhắm Brann
+        bool berserkUsed;  // Berserker Greaves: 1 lần mỗi trận
+        readonly int[] avengePending = new int[HeroInfo.Count]; // Avenger's Greaves: dồn trong lượt quái
+        readonly int[] avengeActive = new int[HeroInfo.Count];  // ... dùng trong lượt người chơi kế tiếp
+
+        int FxCount(ItemFx fx)
+        {
+            int n = 0;
+            foreach (var h in heroes) if (RunState.GearOf(h.id).Has(fx)) n++;
+            return n;
+        }
+
+        /// <summary>Sát thương cộng thêm mỗi đòn từ trang bị: chỉ số vũ khí + Avenger's Greaves (chỉ lá Attack).</summary>
+        int BonusDamage(CardData c) =>
+            GearFor(c).Damage + (!c.neutral && c.type == CardType.Attack ? avengeActive[(int)c.owner] : 0);
+
+        void ItemProc(string name) =>
+            FloatingText.Spawn(party.transform.position + Vector3.down * 0.7f, name, new Color(1f, 0.82f, 0.29f), 3f);
+
+        internal void StartTurnItemFx()
+        {
+            int watch = RunState.SetCount(EquipmentSets.DrownedWatch);
+            if (watch >= 3 && party.block > 0) { party.block /= 2; party.Refresh(); }
+            else party.ClearBlock();
+            if (watch >= 2) { ItemProc("Drowned Watch"); party.GainBlock(3); }
+
+            sabreUsed = danceDrawUsed = danceEnergyUsed = sageUsed = axeUsed = false;
+            for (int i = 0; i < avengeActive.Length; i++)
+            {
+                avengeActive[i] = avengePending[i];
+                avengePending[i] = 0;
+            }
+        }
+
+        internal void EndTurnItemFx()
+        {
+            int n = FxCount(ItemFx.HourglassGreaves);
+            int retained = hand.FindAll(c => c.Shown.retain).Count;
+            if (n > 0 && retained > 0) { ItemProc("Hourglass Greaves"); party.GainBlock(2 * retained * n); }
+
+            if (RunState.SetCount(EquipmentSets.LanternKeeper) >= 2)
+            {
+                var top = heroes[0];
+                foreach (var h in heroes) if (h.sanity > top.sanity) top = h;
+                if (top.sanity > 0) { ItemProc("Lantern Keeper"); ReduceSanity(top, 5f); }
+            }
+        }
+
+        /// <summary>Hiệu ứng khi vừa đánh xong một lá (không phải Dread). Trả về số lá rút thêm.</summary>
+        int CardPlayedItemFx(CardData d, int aliveBefore)
+        {
+            int extra = 0, n;
+            if (d.cost == 0 && (n = FxCount(ItemFx.MoonlitStaff)) > 0)
+            {
+                ItemProc("Moonlit Staff");
+                foreach (var h in heroes) ReduceSanity(h, 2f * n);
+            }
+            if (d.type == CardType.Power && (n = FxCount(ItemFx.ChampionPlate)) > 0)
+            {
+                ItemProc("Champion's Plate");
+                party.GainBlock(6 * n);
+            }
+            if (d.draw > 0 && !sageUsed && FxCount(ItemFx.SageRobe) > 0)
+            {
+                sageUsed = true;
+                extra++;
+                ItemProc("Sage's Robe");
+            }
+            int dance = RunState.SetCount(EquipmentSets.Bladedancer);
+            if (dance >= 2 && combo >= 3 && !danceDrawUsed)
+            {
+                danceDrawUsed = true;
+                extra++;
+                ItemProc("Bladedancer");
+            }
+            if (dance >= 3 && combo >= 5 && !danceEnergyUsed)
+            {
+                danceEnergyUsed = true;
+                energy++;
+                ItemProc("Bladedancer");
+            }
+            if (!axeUsed && !d.neutral && RunState.GearOf(d.owner).Has(ItemFx.ExecutionerAxe)
+                && enemies.FindAll(e => !e.IsDead).Count < aliveBefore)
+            {
+                axeUsed = true;
+                energy++;
+                ItemProc("Executioner's Axe");
+            }
+            return extra;
+        }
+
+        void OnWeakApplied()
+        {
+            int n = FxCount(ItemFx.TowerShield);
+            if (n == 0) return;
+            ItemProc("Tower Shield");
+            party.GainBlock(3 * n);
+        }
+
+        // ───────────────────────── Mục tiêu của quái & trạng thái đầu lượt ─────────────────────────
+
+        /// <summary>Hero thật sự chịu đòn của quái: Taunt → Brann; không thì hero quái đã chọn lúc ra intent.</summary>
+        internal HeroUnit TargetOf(Enemy e)
+        {
+            if (tauntActive) return heroes[(int)Hero.Brann];
+            if (e.target < 0) e.target = GameRng.Range(0, heroes.Length); // intent vừa đổi (phase 2) mà chưa chọn
+            return heroes[e.target];
+        }
+
+        /// <summary>Guardian's Vow: đòn tấn công đầu tiên (theo thứ tự quái hành động) nhắm vào đồng đội
+        /// chuyển sang người mặc, đổi ngay lúc đầu lượt để icon hiện đúng người chịu đòn.</summary>
+        internal void ResolveTargets()
+        {
+            // Siren's Lure: quái có lure luôn nhắm hero đang có Sanity cao nhất (chốt lúc đầu lượt)
+            foreach (var e in enemies)
+            {
+                if (!e.lure || e.IsDead || e.current.type != IntentType.Attack) continue;
+                var top = heroes[0];
+                foreach (var h in heroes) if (h.sanity > top.sanity) top = h;
+                e.target = (int)top.id;
+            }
+
+            HeroUnit guard = System.Array.Find(heroes, h => RunState.GearOf(h.id).Has(ItemFx.GuardianVow));
+            if (guard != null && (vowEnemy == null || vowEnemy.IsDead || vowEnemy.current.type != IntentType.Attack))
+            {
+                vowEnemy = null;
+                foreach (var e in enemies)
+                {
+                    if (e.IsDead || e.current.type != IntentType.Attack || e.target == (int)guard.id) continue;
+                    e.target = (int)guard.id;
+                    vowEnemy = e;
+                    ItemProc("Guardian's Vow");
+                    break;
+                }
+            }
+            RefreshTargets();
+        }
+
+        void RefreshTargets()
+        {
+            foreach (var e in enemies)
+                e.ShowTarget(!e.IsDead && e.current.type == IntentType.Attack ? (int)TargetOf(e).id : -1);
+        }
+
+        /// <summary>Đầu lượt người chơi: Thorns/Ward/Taunt hết hạn, Power kéo dài cộng Block/Ward, chốt mục tiêu quái.</summary>
+        internal void StartTurnStatuses()
+        {
+            party.thorns = 0;
+            party.ward = 0;
+            party.Refresh();
+            tauntActive = false;
+            vowEnemy = null;
+            if (party.blockPerTurn > 0) party.GainBlock(party.blockPerTurn);
+            if (party.wardPerTurn > 0) party.GainWard(party.wardPerTurn);
+            ResolveTargets();
+        }
+
+        /// <summary>Sát thương một đòn của đội lên quái: đội bị Weak −25%, quái Vulnerable +50%.</summary>
+        int HitDamage(int amount, Enemy t)
+        {
+            float k = (party.weak > 0 ? 0.75f : 1f) * (t.vulnerable > 0 ? 1.5f : 1f);
+            return Mathf.FloorToInt(Mathf.Max(0, amount) * k);
+        }
+
+        void OnHitFullyBlocked(HeroUnit target)
+        {
+            int n = FxCount(ItemFx.WardenPlate);
+            if (n == 0 || target.sanity <= 0) return;
+            ItemProc("Warden's Plate");
+            ReduceSanity(target, 3f * n);
+        }
+
+        /// <summary>Avenger's Greaves: đồng đội (không phải người mặc) mất máu → lá Attack của người mặc +3 ở lượt sau, tối đa +9.</summary>
+        void OnAllyLostHp(HeroUnit target)
+        {
+            foreach (var w in heroes)
+            {
+                if (w == target || !RunState.GearOf(w.id).Has(ItemFx.AvengerGreaves)) continue;
+                int i = (int)w.id;
+                if (avengePending[i] >= 9) continue;
+                avengePending[i] = Mathf.Min(9, avengePending[i] + 3);
+                FloatingText.Spawn(w.transform.position + Vector3.up * 1.8f, $"Avenger +{avengePending[i]}",
+                    new Color(1f, 0.82f, 0.29f), 3f);
+            }
+        }
 
         void RefreshHandCards()
         {
@@ -534,14 +917,14 @@ namespace Combat
             foreach (int heroIdx in order)
             {
                 if (drawn >= cardsPerTurn || hand.Count >= maxHandSize) break;
-                if (hand.Exists(c => (int)c.Base.owner == heroIdx)) continue;
+                if (hand.Exists(c => !c.Base.neutral && (int)c.Base.owner == heroIdx)) continue;
 
                 var candidates = new List<int>();
                 for (int i = 0; i < drawPile.Count; i++)
-                    if ((int)drawPile[i].owner == heroIdx) candidates.Add(i);
+                    if (!drawPile[i].neutral && (int)drawPile[i].owner == heroIdx) candidates.Add(i);
                 if (candidates.Count == 0) continue; // không còn lá của người này trong chồng rút: bỏ qua
 
-                int pick = candidates[Random.Range(0, candidates.Count)];
+                int pick = candidates[GameRng.Range(0, candidates.Count)];
                 var data = drawPile[pick];
                 drawPile.RemoveAt(pick);
                 SpawnCardInHand(data);
@@ -576,6 +959,7 @@ namespace Combat
             discardPile.Clear();
             Shuffle(drawPile);
             FloatingText.Spawn(drawPilePos + Vector3.up * 1.4f, "Shuffle", Color.white, 3f);
+            Sfx.Play(Sfx.Shuffle);
         }
 
         void SpawnCardInHand(CardData data)
@@ -587,6 +971,7 @@ namespace Combat
             card.targetScale = 0.2f;
             card.SnapToTarget();
             hand.Add(card);
+            Sfx.Play(Sfx.CardDraw, 0.6f);
             LayoutHand();
             RefreshUi();
         }
@@ -609,7 +994,7 @@ namespace Combat
         {
             for (int i = list.Count - 1; i > 0; i--)
             {
-                int j = Random.Range(0, i + 1);
+                int j = GameRng.Range(0, i + 1);
                 (list[i], list[j]) = (list[j], list[i]);
             }
         }
@@ -618,13 +1003,25 @@ namespace Combat
 
         bool CanAfford(CardData c) => c.cost <= energy;
 
-        IEnumerator PlayCard(CardObject card, Enemy target)
+        internal IEnumerator PlayCard(CardObject card, Enemy target)
         {
             state = State.Busy;
             var d = card.Shown;
-            var hero = heroes[(int)d.owner];
+            var hero = heroes[(int)d.owner]; // lá Neutral: owner mặc định (Kael) chỉ để diễn hoạt cảnh
+            int hits = d.Hits(combo), dmg = d.DamageAt(combo, party.block);
+            if (!sabreUsed && d.type == CardType.Attack && !d.neutral && d.owner == Hero.Kael && combo >= 2
+                && RunState.GearOf(Hero.Kael).Has(ItemFx.DuelistSabre))
+            {
+                sabreUsed = true;
+                hits++;
+                ItemProc("Duelist's Sabre");
+            }
+            int aliveBefore = enemies.FindAll(e => !e.IsDead).Count;
+            int extraDraw = 0;
+            bool comboOn = d.ComboActive(combo);
 
             energy -= d.cost;
+            Sfx.Play(Sfx.CardPlay);
             AddUlt(ultPerCard); // mọi lá bài, kể cả lá 0 năng lượng và lá Dread
             hand.Remove(card);
             card.SetInteractable(false);
@@ -643,9 +1040,9 @@ namespace Combat
             }
             else
             {
-                if (d.damage > 0)
+                if (d.damage > 0 || d.blockDamage)
                 {
-                    for (int h = 0; h < Mathf.Max(1, d.hits); h++)
+                    for (int h = 0; h < hits; h++)
                     {
                         var targets = new List<Enemy>();
                         if (d.hitAll) targets.AddRange(enemies.FindAll(e => !e.IsDead));
@@ -657,25 +1054,56 @@ namespace Combat
                         foreach (var t in targets)
                         {
                             CombatFx.Slash(t.transform.position);
-                            t.TakeDamage(d.damage + party.strength + RunState.GearOf(d.owner).Damage);
+                            Sfx.Play(Sfx.Slash, AttackSfxVolume);
+                            t.TakeDamage(HitDamage(dmg + party.strength + BonusDamage(d), t));
+                            if (d.bleed > 0 && !t.IsDead) t.ApplyBleed(d.bleed);
                         }
                         yield return new WaitForSeconds(0.15f);
                     }
                 }
-                if (d.damage == 0) CombatFx.Cast(hero.Visual);
-                if (d.block > 0) { party.GainBlock(d.block + RunState.GearOf(d.owner).Block); PartyFx(CombatFx.Shield); }
+                if (d.damage == 0 && !d.blockDamage) CombatFx.Cast(hero.Visual);
+                if (d.weak > 0)
+                {
+                    foreach (var e in enemies)
+                        if (!e.IsDead && (d.hitAll || e == target)) e.ApplyWeak(d.weak);
+                    OnWeakApplied();
+                }
+                if (d.vulnerable > 0)
+                    foreach (var e in enemies)
+                        if (!e.IsDead && (d.hitAll || e == target)) e.ApplyVulnerable(d.vulnerable);
+                if (d.doubleBleed && target != null && !target.IsDead && target.bleed > 0) target.ApplyBleed(target.bleed);
+                if (d.thorns > 0) party.GainThorns(d.thorns);
+                if (d.ward > 0) party.GainWard(d.ward);
+                if (d.blockPerTurn > 0) party.blockPerTurn += d.blockPerTurn;
+                if (d.wardPerTurn > 0) party.wardPerTurn += d.wardPerTurn;
+                if (d.taunt) { tauntActive = true; RefreshTargets(); }
+                if (d.sanitySelf > 0 && !d.neutral) AddSanity(hero, d.sanitySelf);
+                if (d.block > 0) { party.GainBlock(d.block + GearFor(d).Block); PartyFx(CombatFx.Shield); }
                 if (d.strength > 0) { party.GainStrength(d.strength); foreach (var h in heroes) CombatFx.Buff(h.transform.position, h.Visual); }
                 if (d.heal > 0) { party.Heal(d.heal); PartyFx(CombatFx.Heal); }
                 if (d.sanityAll > 0)
                     foreach (var h in heroes) ReduceSanity(h, d.sanityAll);
+                if (d.sanityTop > 0)
+                {
+                    var top = heroes[0];
+                    foreach (var h in heroes) if (h.sanity > top.sanity) top = h; // hoà → người đứng trước
+                    ReduceSanity(top, d.sanityTop);
+                }
                 if (d.energy > 0) energy += d.energy;
+                if (comboOn) energy += d.comboEnergy;
+                if (d.type == CardType.Attack) combo++;
+                combo += d.addCombo;
+                extraDraw = CardPlayedItemFx(d, aliveBefore);
+                if (GameRng.Value < epiphanyChance && CardLibrary.CanAwaken(card.Base)) QueueEpiphany(card.Base);
             }
 
-            // Lá Power dùng một lần rồi mất (trừ khi đang là Dread)
-            yield return DiscardCard(card, !d.isDebuff && d.type == CardType.Power);
-            if (!d.isDebuff && d.draw > 0) yield return DrawCards(d.draw);
+            // Lá Power dùng một lần rồi mất (trừ khi đang là Dread); lá Exhaust (Brine) cũng mất khỏi trận
+            yield return DiscardCard(card, !d.isDebuff && (d.type == CardType.Power || d.exhaust));
+            int draw = d.isDebuff ? 0 : d.draw + (comboOn ? d.comboDraw : 0) + extraDraw;
+            if (draw > 0) yield return DrawCards(draw);
 
             HandleDeaths(true); // quái chết vì bài: +1 điểm Ultimate mỗi con
+            yield return ResolveEpiphanies();
 
             if (enemies.TrueForAll(e => e.IsDead))
             {
@@ -696,6 +1124,7 @@ namespace Combat
                 if (e.IsDead && e.Hitbox.enabled)
                 {
                     e.HideIntent();
+                    Sfx.Play(Sfx.EnemyDie);
                     StartCoroutine(e.FadeOut());
                     if (awardUlt)
                     {
@@ -707,11 +1136,160 @@ namespace Combat
             }
         }
 
+        // ───────────────────────── Epiphany ─────────────────────────
+
+        void QueueEpiphany(CardData c)
+        {
+            if (!pendingEpiphany.Contains(c)) pendingEpiphany.Add(c);
+        }
+
+        /// <summary>Hồi phục khỏi INSANE: chắc chắn bừng tỉnh 1 lá ngẫu nhiên của người đó (nếu còn lá chưa bừng tỉnh),
+        /// và có tỉ lệ RecoveryDivineChance chắc chắn có bản Divine trong các lựa chọn (nếu lá có).</summary>
+        void QueueRecoveryEpiphany(Hero owner)
+        {
+            var all = new List<CardData>(drawPile);
+            all.AddRange(discardPile);
+            foreach (var c in hand) all.Add(c.Base);
+            all.RemoveAll(c => c.owner != owner || pendingEpiphany.Contains(c) || !CardLibrary.CanAwaken(c));
+            if (all.Count == 0) return;
+            var pick = all[GameRng.Range(0, all.Count)];
+            QueueEpiphany(pick);
+            if (GameRng.Value < CardLibrary.RecoveryDivineChance) divineEpiphany.Add(pick);
+        }
+
+        /// <summary>Lần lượt hiện màn chọn 1 trong 3 biến thể cho từng lá đang chờ bừng tỉnh.</summary>
+        IEnumerator ResolveEpiphanies()
+        {
+            while (pendingEpiphany.Count > 0)
+            {
+                var card = pendingEpiphany[0];
+                pendingEpiphany.RemoveAt(0);
+                var options = CardLibrary.Epiphanies(card, divineEpiphany.Remove(card) ? 1f : CardLibrary.DivineChance);
+                if (options == null) continue;
+
+                var flash = new GameObject("EpiphanyFlash").transform;
+                Sfx.Play(Sfx.Epiphany);
+                yield return EpiphanyFlash(card, flash);
+                var flashSr = flash.Find("Flash").GetComponent<SpriteRenderer>();
+                var root = new GameObject("Epiphany").transform;
+                ShapeFactory.MakeSprite(root, "Dim", ShapeFactory.Square, new Color(0.03f, 0.02f, 0.05f, 0.85f),
+                    new Vector2(40, 20), Vector3.zero, 350);
+                ShapeFactory.MakeText(root, "Title", $"Epiphany: {card.title}\n<size=55%>Choose one form</size>", 6f,
+                    GameUI.DungeonTheme.Torch, new Vector3(0, 3.2f, 0), 351, new Vector2(14, 2), FontStyles.Bold);
+
+                var views = new List<CardObject>();
+                for (int i = 0; i < options.Count; i++)
+                {
+                    var v = new GameObject("EpiphanyOption").AddComponent<CardObject>();
+                    v.transform.SetParent(root, false);
+                    v.Build(options[i], options[i]);
+                    v.RefreshText(0);
+                    v.targetPos = new Vector3((i - (options.Count - 1) / 2f) * 2.9f, -0.2f, 0);
+                    v.targetScale = 1.2f;
+                    v.SnapToTarget();
+                    v.SortOrder = 360 + i;
+                    views.Add(v);
+                }
+
+                // Màn chọn đã dựng xong dưới lớp trắng: tắt dần lớp trắng để lộ ra
+                foreach (Transform t in flash) if (t != flashSr.transform) Destroy(t.gameObject);
+                for (float t = 0; t < 0.35f; t += Time.deltaTime)
+                {
+                    flashSr.color = new Color(1, 1, 1, 1f - t / 0.35f);
+                    yield return null;
+                }
+                Destroy(flash.gameObject);
+
+                GameUI.ConceptPopup.Request(GameUI.ConceptPopup.Epiphany);
+                CardData chosen = AutoEpiphany?.Invoke(options); // bot tự chơi chọn thay chuột
+                while (chosen == null)
+                {
+                    yield return null;
+                    var mouse = Mouse.current;
+                    if (mouse == null || GameUI.UiKit.Blocking) continue;
+                    Vector3 mp = cam.ScreenToWorldPoint(mouse.position.ReadValue());
+                    mp.z = 0;
+                    foreach (var v in views)
+                    {
+                        bool over = v.GetComponent<Collider2D>().OverlapPoint(mp);
+                        v.targetScale = over ? 1.35f : 1.2f;
+                        if (over && mouse.leftButton.wasPressedThisFrame) chosen = v.Base;
+                    }
+                }
+
+                ApplyEpiphany(card, chosen);
+                Destroy(root.gameObject);
+                FloatingText.Spawn(new Vector3(0, 1.5f, 0), $"{card.title} → {chosen.title}", GameUI.DungeonTheme.Torch, 4f);
+                yield return new WaitForSeconds(0.3f);
+            }
+        }
+
+        /// <summary>Lá bay ra giữa màn, quầng vàng toả ra, rồi loé trắng toàn màn (kết thúc khi màn đã trắng hẳn).</summary>
+        IEnumerator EpiphanyFlash(CardData card, Transform root)
+        {
+            var center = new Vector3(0, 0.3f, 0);
+            var burst = ShapeFactory.MakeSprite(root, "Burst", ShapeFactory.Circle, new Color(1f, 0.85f, 0.35f, 0f),
+                new Vector2(2f, 2f), center, 340);
+            Vector3 burstBase = burst.transform.localScale;
+
+            var src = hand.Find(c => c.Base == card);   // lá đang trên tay thì bay từ chỗ đó ra
+            var v = new GameObject("EpiphanyCard").AddComponent<CardObject>();
+            v.transform.SetParent(root, false);
+            v.Build(card, card);
+            v.RefreshText(0);
+            v.targetPos = src != null ? src.transform.position : center;
+            v.targetScale = src != null ? src.transform.localScale.x : 0.3f;
+            v.SnapToTarget();
+            v.targetPos = center;
+            v.targetScale = 1.3f;
+            v.SortOrder = 345;
+
+            // Quầng vàng nở ra và rung nhẹ
+            for (float t = 0; t < 0.7f; t += Time.deltaTime)
+            {
+                float k = t / 0.7f;
+                burst.transform.localScale = burstBase * Mathf.Lerp(0.5f, 6f, k);
+                burst.color = new Color(1f, 0.85f, 0.35f, 0.85f * Mathf.Sin(k * Mathf.PI));
+                v.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * 60f) * 3f * k);
+                yield return null;
+            }
+            v.transform.localRotation = Quaternion.identity;
+            CombatFx.Shake(0.15f);
+
+            // Loé trắng toàn màn
+            var flash = ShapeFactory.MakeSprite(root, "Flash", ShapeFactory.Square, new Color(1, 1, 1, 0),
+                new Vector2(40, 20), Vector3.zero, 400);
+            for (float t = 0; t < 0.15f; t += Time.deltaTime)
+            {
+                flash.color = new Color(1, 1, 1, t / 0.15f);
+                yield return null;
+            }
+            flash.color = Color.white;
+        }
+
+        /// <summary>Thay lá cũ bằng biến thể đã chọn, cả trong trận lẫn trong bộ bài của run.</summary>
+        void ApplyEpiphany(CardData old, CardData upgraded)
+        {
+            int i;
+            if ((i = drawPile.IndexOf(old)) >= 0) drawPile[i] = upgraded;
+            else if ((i = discardPile.IndexOf(old)) >= 0) discardPile[i] = upgraded;
+            else hand.Find(c => c.Base == old)?.SetBase(upgraded, ShownFor(upgraded));
+            // lá Power vừa đánh đã bị loại khỏi trận, nhưng vẫn cập nhật trong bộ bài của run
+
+            if (RunState.Deck != null && deckIndex.TryGetValue(old, out int idx))
+            {
+                RunState.Deck[idx] = upgraded.Clone();
+                deckIndex.Remove(old);
+                deckIndex[upgraded] = idx;
+            }
+            RefreshUi();
+        }
+
         // ───────────────────────── Ultimate ─────────────────────────
 
         float UltCost(int i) => ultCosts != null && i < ultCosts.Length ? ultCosts[i] : ultMax;
 
-        bool CanUseUlt(int i)
+        internal bool CanUseUlt(int i)
         {
             var h = heroes[i];
             if (state != State.PlayerTurn || h.insane) return false;
@@ -743,6 +1321,8 @@ namespace Combat
             {
                 var h = heroes[i];
                 bool usable = CanUseUlt(i);
+                if (usable) GameUI.Hints.Request("ultimate", "The Ultimate bar fills every turn, with every card and every kill. " +
+                    "Click a glowing hero button on the left to unleash their Ultimate.");
                 ultButtons[i].color = usable ? HeroInfo.Color((Hero)i) : GameUI.DungeonTheme.Stone;
                 string sub = h.insane ? "<color=#E080FF>LOCKED</color>"
                            : h.freeUlt ? "<color=#FFD24A>FREE</color>"
@@ -751,7 +1331,7 @@ namespace Combat
             }
         }
 
-        IEnumerator UseUltimate(int i)
+        internal IEnumerator UseUltimate(int i)
         {
             var h = heroes[i];
             state = State.Busy;
@@ -763,6 +1343,7 @@ namespace Combat
 
             h.SetCasting(true);
             CombatFx.Ultimate(h.transform.position, HeroInfo.Color((Hero)i));
+            Sfx.Play(Sfx.Ultimate);
             yield return ShowBanner($"{HeroInfo.Name((Hero)i)} - ULTIMATE");
 
             switch ((Hero)i)
@@ -785,7 +1366,8 @@ namespace Combat
                         foreach (var t in targets)
                         {
                             CombatFx.Slash(t.transform.position);
-                            t.TakeDamage(kaelDamagePerHit + party.strength + RunState.GearOf(Hero.Kael).Damage);
+                            Sfx.Play(Sfx.Slash, AttackSfxVolume);
+                            t.TakeDamage(HitDamage(kaelDamagePerHit + party.strength + RunState.GearOf(Hero.Kael).Damage, t));
                         }
                         yield return new WaitForSeconds(0.14f);
                     }
@@ -797,6 +1379,7 @@ namespace Combat
                     PartyFx(CombatFx.Shield);
                     foreach (var e in enemies)
                         if (!e.IsDead) e.ApplyWeak(brannWeakTurns);
+                    OnWeakApplied();
                     yield return new WaitForSeconds(0.4f);
                     break;
 
@@ -809,8 +1392,15 @@ namespace Combat
                     break;
             }
 
+            if (RunState.GearOf((Hero)i).Has(ItemFx.CommanderBlade))
+            {
+                ItemProc("Commander's Blade");
+                party.GainStrength(1);
+            }
+
             h.SetCasting(false);
             HandleDeaths(false); // quái chết vì Ultimate không cho điểm
+            yield return ResolveEpiphanies();
 
             if (enemies.TrueForAll(e => e.IsDead))
             {
@@ -838,19 +1428,33 @@ namespace Combat
                 }
             }
 
-            if (GameUI.PauseMenu.IsOpen || GameUI.EquipmentScreen.IsOpen)
+            RefreshTip();
+            RefreshHint();
+
+            if (GameUI.UiKit.Blocking)
             {
                 if (dragging != null) ClearHover(); // hủy kéo bài, tránh lần thả sau khi Resume đánh bài ra
                 return;
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Keyboard.current != null && Keyboard.current.f9Key.wasPressedThisFrame) DebugSkip();
+#endif
             var mouse = Mouse.current;
             if (mouse == null || cam == null) return;
 
             Vector3 mp = cam.ScreenToWorldPoint(mouse.position.ReadValue());
             mp.z = 0;
 
+            // Đang hiện gợi ý: click chỉ để đóng gợi ý, không đánh bài / kết thúc lượt nhầm
+            if (GameUI.Hints.Current != null && mouse.leftButton.wasPressedThisFrame)
+            {
+                GameUI.Hints.Dismiss();
+                return;
+            }
+
             if (state == State.Over)
             {
+                if (lootOpen) return;
                 // click vào nút uGUI (Equipment) không tính là "click để về map"
                 var es = UnityEngine.EventSystems.EventSystem.current;
                 if (mouse.leftButton.wasPressedThisFrame && (es == null || !es.IsPointerOverGameObject()))
@@ -858,6 +1462,13 @@ namespace Combat
                     SceneManager.LoadScene(mapScene);
                 }
                 return;
+            }
+
+            // Bấm chồng rút / bỏ: xem các lá trong đó (như StS, xem được cả trong lượt quái)
+            if (dragging == null && mouse.leftButton.wasPressedThisFrame)
+            {
+                if (OverPile(mp, drawPilePos)) { GameUI.DeckScreen.Show("Draw Pile", drawPile); return; }
+                if (OverPile(mp, discardPilePos)) { GameUI.DeckScreen.Show("Discard Pile", discardPile); return; }
             }
 
             if (state != State.PlayerTurn)
@@ -874,6 +1485,7 @@ namespace Combat
                 {
                     if (endTurnHitbox.OverlapPoint(mp))
                     {
+                        Sfx.Play(Sfx.Click);
                         EndPlayerTurn();
                         return;
                     }
@@ -909,6 +1521,40 @@ namespace Combat
                 UpdateDrag(mp);
                 if (mouse.leftButton.wasReleasedThisFrame) ReleaseDrag(mp);
             }
+        }
+
+        /// <summary>Khung keyword cạnh lá đang rê (bên phải, sát mép thì sang trái). Ẩn khi kéo bài hoặc không phải lượt mình.</summary>
+        void RefreshTip()
+        {
+            var want = state == State.PlayerTurn && dragging == null ? hovered : null;
+            var lines = want != null ? Glossary.For(want.Shown) : null;
+            if (lines != null && lines.Count == 0) want = null;
+            if (want == tipFor && want?.Shown == tipData) return;
+            tipFor = want;
+            tipData = want?.Shown;
+            tipBg.gameObject.SetActive(want != null);
+            if (want == null) return;
+
+            tipText.text = string.Join("\n", lines);
+            float w = TipW - 0.3f;
+            float h = tipText.GetPreferredValues(tipText.text, w, 0).y + 0.3f;
+            tipText.rectTransform.sizeDelta = new Vector2(w, h - 0.3f);
+            tipBg.size = new Vector2(TipW, h);
+            const float HoverScale = 1.15f;   // như LayoutHand
+            float half = CardObject.Width * HoverScale / 2f + 0.15f + TipW / 2f;
+            float x = want.targetPos.x + half;
+            if (x + TipW / 2f > 8.6f) x = want.targetPos.x - half;
+            float top = want.targetPos.y + CardObject.Height * HoverScale / 2f;
+            tipBg.transform.position = new Vector3(x, top - h / 2f, 0);
+        }
+
+        void RefreshHint()
+        {
+            if (GameUI.Hints.Current == hintShown) return;
+            hintShown = GameUI.Hints.Current;
+            hintBg.gameObject.SetActive(hintShown != null);
+            if (hintShown != null)
+                hintText.text = $"{hintShown}\n<size=80%><color=#FFD24A>Click to continue</color></size>";
         }
 
         void UpdateHover(Vector3 mp)
@@ -1051,7 +1697,7 @@ namespace Combat
             // OrderBy của LINQ là sắp xếp ổn định: lá cùng cost giữ thứ tự rút
             sorted = System.Linq.Enumerable.ToList(
                 System.Linq.Enumerable.ThenBy(
-                    System.Linq.Enumerable.OrderBy(sorted, c => HeroSortOrder(c.Base.owner)),
+                    System.Linq.Enumerable.OrderBy(sorted, c => c.Base.neutral ? 3 : HeroSortOrder(c.Base.owner)), // Neutral xếp cuối
                     c => c.Shown.cost));
             hand.Clear();
             hand.AddRange(sorted);
@@ -1107,17 +1753,19 @@ namespace Combat
         void RefreshUi()
         {
             energyText.text = energy.ToString("00");
+            if (heroes != null) RefreshTargets();   // mục tiêu quái có thể đổi (Taunt, phase 2, quái chết)
+            comboText.text = combo > 0 ? $"Combo {combo}" : "";
             drawText.text = drawPile.Count.ToString();
             discardText.text = discardPile.Count.ToString();
 
             bool myTurn = state == State.PlayerTurn;
-            endTurnBg.color = myTurn ? GameUI.DungeonTheme.Ember : GameUI.DungeonTheme.Stone;
+            if (endTurnBg.sprite == ShapeFactory.Circle) endTurnBg.color = myTurn ? GameUI.DungeonTheme.Ember : GameUI.DungeonTheme.Stone;
+            else endTurnBg.color = myTurn ? Color.white : new Color(0.45f, 0.45f, 0.45f);   // ảnh nút: tối đi khi chưa tới lượt
             endTurnText.text = myTurn ? "END" : "...";
 
             foreach (var c in hand)
             {
-                var gear = RunState.GearOf(c.Shown.owner);
-                c.RefreshText(party.strength + gear.Damage, gear.Block);
+                c.RefreshText(party.strength + BonusDamage(c.Shown), GearFor(c.Shown).Block, combo, party.block);
                 c.SetPlayable(myTurn && CanAfford(c.Shown));
             }
             foreach (var e in enemies)
@@ -1144,6 +1792,41 @@ namespace Combat
             if (bannerBg != null) bannerBg.color = new Color(1, 1, 1, 0);
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // Debug: thắng ngay trận hiện tại (nút giữa mép trên hoặc F9). Bản phát hành không có.
+        void OnGUI()
+        {
+            if (state != State.PlayerTurn || GameUI.UiKit.Blocking) return;
+            if (GUI.Button(new Rect(Screen.width / 2f - 70f, 8f, 140f, 30f), "Skip level (F9)")) DebugSkip();
+            // Mỗi người 1 nút: đang tỉnh → làm INSANE, đang INSANE → tự giải (tính như hồi phục thật)
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                var h = heroes[i];
+                var r = new Rect(Screen.width / 2f - 215f + i * 145f, 42f, 140f, 30f);
+                if (GUI.Button(r, h.insane ? $"Cure {HeroInfo.Name(h.id)}" : $"{HeroInfo.Name(h.id)} INSANE"))
+                {
+                    if (h.insane) StartCoroutine(DebugCure(h));
+                    else GoInsane(h);
+                }
+            }
+        }
+
+        IEnumerator DebugCure(HeroUnit h)
+        {
+            state = State.Busy;
+            ReduceSanity(h, h.sanity); // về 0 → Recovered: Free Ult + chắc chắn Epiphany 1 lá
+            yield return ResolveEpiphanies();
+            state = State.PlayerTurn;
+            RefreshUi();
+        }
+
+        void DebugSkip()
+        {
+            if (state != State.PlayerTurn) return; // chỉ trong lượt người chơi, tránh chen giữa animation
+            StartCoroutine(GameOver(true));
+        }
+#endif
+
         IEnumerator GameOver(bool won)
         {
             state = State.Busy;
@@ -1151,24 +1834,50 @@ namespace Combat
             yield return new WaitForSeconds(0.4f);
             bool runWon = won && RunState.Current != null && RunState.Current.type == NodeType.Boss;
             int goldGain = 0;
+            EquipmentData loot = null;
             if (won && !runWon)
             {
                 RunState.PartyHp = party.hp;
                 RunState.PartyMaxHp = party.maxHp;
-                RunState.ResumeScene = mapScene; // đã thắng, Continue không đánh lại
-                goldGain = Random.Range(goldMin, goldMax + 1);
+                if (RunState.Sanity != null)
+                    for (int i = 0; i < heroes.Length; i++)
+                    {
+                        RunState.Sanity[i] = heroes[i].sanity / maxSanity;
+                        RunState.Insane[i] = heroes[i].insane;
+                    }
+                goldGain = GameRng.Range(goldMin, goldMax + 1);
                 bool elite = RunState.Current?.type == NodeType.Elite;
                 if (elite) { goldGain *= 2; RunState.PendingChest = true; }
                 RunState.Gold += goldGain;
+                if (GameRng.Value < (elite ? eliteGearDropChance : gearDropChance))
+                    loot = EquipmentLibrary.Pick(1, elite ? eliteGearDropTiers : gearDropTiers)[0];
             }
-            else RunState.Clear(); // thua hoặc hạ Boss → lần về map sau sinh run mới
+            else if (RunState.Active) { RunState.Clear(); RunState.DeleteSave(); } // thua hoặc hạ Boss → lần về map sau sinh run mới (mở thẳng scene test thì không đụng file lưu)
 
+            Sfx.Play(won ? Sfx.Victory : Sfx.Defeat);
             overlay.SetActive(true);
             overlayText.text = runWon ? "RUN COMPLETE\n<size=40%>Click to start a new run</size>"
                 : won ? $"VICTORY\n<size=50%><color=#FFD24D>+{goldGain} Gold</color></size>\n<size=40%>Click to return to the map</size>"
                 : "DEFEAT\n<size=40%>Click to start a new run</size>";
             overlayText.color = won ? new Color(1f, 0.85f, 0.3f) : new Color(1f, 0.4f, 0.35f);
             yield return new WaitForSeconds(0.5f);
+            if (won && !runWon)
+            {
+                // Thưởng sau trận: chọn 1 trong 3 lá (hoặc bỏ), rồi tới đồ rơi nếu có
+                lootOpen = true;
+                var panel = MapPanel.Spawn();
+                void Finish()
+                {
+                    lootOpen = false;
+                    RunState.Save(); // lưu sau khi nhận xong thưởng, thoát giữa chừng = đánh lại trận
+                    Destroy(panel.gameObject);
+                }
+                panel.OpenCardReward(() =>
+                {
+                    if (loot != null) panel.OpenLoot(loot, Finish);
+                    else Finish();
+                });
+            }
             state = State.Over;
         }
     }

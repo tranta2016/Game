@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Combat;
 using GameArt;
 using GameUI;
+using GameAudio;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -19,26 +20,42 @@ namespace RunMap
         [Header("Luật")]
         [SerializeField] int shopCardCount = 5;
         [SerializeField] int shopGearCount = 2;
-        [SerializeField] int[] priceByCost = { 45, 60, 75 };   // cost 0 / 1 / 2+
+        [SerializeField] int shopRemovePrice = 75;   // dịch vụ bỏ lá ở Shop (bot: Gold dư ~270 cuối run)
+        [SerializeField] int[] priceByRarity = { 50, 75, 110 };   // Common / Uncommon / Rare
         [SerializeField] int chestGoldMin = 40;
         [SerializeField] int chestGoldMax = 70;
         [SerializeField] int chestCardChoices = 3;
         [SerializeField, Range(0, 1)] float chestGearChance = 0.35f;
 
+        [Header("Sự kiện ?")]
+        [SerializeField] int[] coinBets = { 25, 50, 100 };
+        [SerializeField] int coinMaxDoubles = 3;
+        [SerializeField, Range(0, 1)] float coinLoseSanity = 0.10f;
+        [SerializeField] int prayPrice = 40;
+        [SerializeField, Range(0, 1)] float prayRelief = 0.25f;
+        [SerializeField] int curePrice = 90;
+        [SerializeField] int stealGold = 60;
+        [SerializeField, Range(0, 1)] float stealSanity = 0.20f;
+        [SerializeField] int smithEpiphanyPrice = 80;
+        [SerializeField] int smithMeditatePrice = 60;
+        [SerializeField] int smithRemovePrice = 50;
+        [SerializeField] int smithCopyPrice = 100;
+        [SerializeField] int minDeckSize = 5;
+
         [Header("Khung chung")]
         [SerializeField] GameObject page;
-        [SerializeField] TMP_Text titleText;
+        [SerializeField] internal TMP_Text titleText;
         [SerializeField] TMP_Text goldText;
         [SerializeField] TMP_Text hintText;
         [SerializeField] Transform cardRow;
         [SerializeField] Transform gearRow;
         [SerializeField] CardUiView cardTemplate;
         [SerializeField] GearSlotView gearTemplate;
-        [SerializeField] Button leaveButton;
+        [SerializeField] internal Button leaveButton;
         [SerializeField] TMP_Text leaveLabel;
 
         [Header("Rương")]
-        [SerializeField] Button chestButton;
+        [SerializeField] internal Button chestButton;
         [SerializeField] RectTransform chestLid;
         [SerializeField] Image chestGlow;
 
@@ -54,17 +71,17 @@ namespace RunMap
         }
 
         [Header("Chọn người mặc")]
-        [SerializeField] GameObject chooser;
+        [SerializeField] internal GameObject chooser;
         [SerializeField] TMP_Text chooserTitle;
         [SerializeField] TMP_Text chooserStats;
         [Tooltip("Theo thứ tự Kael, Brann, Lyra")]
-        [SerializeField] HeroColumn[] columns;
-        [SerializeField] Button discardButton;
+        [SerializeField] internal HeroColumn[] columns;
+        [SerializeField] internal Button discardButton;
 
         static readonly Color GoldColor = new Color(1f, 0.82f, 0.3f);
 
         /// <summary>Một món bày ra. price = 0 là đồ miễn phí (rương).</summary>
-        class Item
+        internal class Item
         {
             public GameObject go;
             public Button button;
@@ -75,7 +92,7 @@ namespace RunMap
             public bool sold;
         }
 
-        readonly List<Item> items = new List<Item>();
+        internal readonly List<Item> items = new List<Item>();
         Action onClose;
         Vector2 lidHome;
 
@@ -122,6 +139,24 @@ namespace RunMap
         {
             foreach (var it in items) Destroy(it.go);
             items.Clear();
+            cardRow.localScale = Vector3.one;
+        }
+
+        /// <summary>Hàng bài quá dài thì thu nhỏ cả hàng cho vừa khung.</summary>
+        void FitCardRow()
+        {
+            float w = 0;
+            int n = 0;
+            foreach (var it in items)
+            {
+                if (it.go.transform.parent != cardRow) continue;
+                w += ((RectTransform)it.go.transform).sizeDelta.x;
+                n++;
+            }
+            var layout = cardRow.GetComponent<HorizontalLayoutGroup>();
+            if (layout != null && n > 1) w += layout.spacing * (n - 1);
+            float room = ((RectTransform)cardRow).rect.width;
+            cardRow.localScale = Vector3.one * (w > room && room > 0 ? room / w : 1f);
         }
 
         void ShowLeave(string label)
@@ -142,37 +177,76 @@ namespace RunMap
 
         // ───────────────────────── Shop ─────────────────────────
 
+        /// <summary>Hàng của Shop đang mở; giữ lại để dựng lại Shop sau khi đi chọn lá cần bỏ.</summary>
+        class Stock
+        {
+            public CardData card;
+            public EquipmentData gear;
+            public int price;
+            public bool sold;
+        }
+
+        readonly List<Stock> stock = new List<Stock>();
+        bool removalUsed;   // dịch vụ bỏ lá: 1 lần mỗi lần ghé Shop
+
         public void OpenShop(Action close)
         {
             Begin("Shop", close);
-            hintText.text = "Click an item to buy it";
-
+            stock.Clear();
+            removalUsed = false;
             foreach (var c in PickCards(shopCardCount))
-                AddCard(c, priceByCost[Mathf.Clamp(c.cost, 0, priceByCost.Length - 1)], Buy);
+                stock.Add(new Stock { card = c, price = priceByRarity[Mathf.Clamp((int)c.rarity - 1, 0, priceByRarity.Length - 1)] });
             foreach (var g in EquipmentLibrary.Pick(shopGearCount))
-                AddGear(g, g.price, Buy);
+                stock.Add(new Stock { gear = g, price = g.price });
+            ShowShop();
+        }
 
+        void ShowShop()
+        {
+            ClearItems();
+            titleText.text = "Shop";
+            hintText.text = "Click an item to buy it";
+            foreach (var s in stock)
+            {
+                Action<Item> buy = it => { if (Buy(it)) s.sold = true; };
+                if (s.card != null) AddCard(s.card, s.price, buy);
+                else AddGear(s.gear, s.price, buy);
+                if (s.sold) MarkSold(items[items.Count - 1]);
+            }
+            var remove = AddOption("Remove a card", removalUsed ? "Sold out" : $"{shopRemovePrice} Gold",
+                () => PickDeckCard("Choose a card to remove", c =>
+                {
+                    if (!Pay(shopRemovePrice)) return;
+                    RunState.Deck.Remove(c);
+                    removalUsed = true;
+                    ShowShop();
+                }, ShowShop), shopRemovePrice);
+            if (removalUsed || RunState.Deck == null || RunState.Deck.Count <= minDeckSize) remove.button.interactable = false;
             ShowLeave("Leave");
             RefreshGold();
         }
 
-        void Buy(Item it)
+        /// <summary>Mua món đang bày; false nếu không đủ Gold.</summary>
+        bool Buy(Item it)
         {
             if (RunState.Gold < it.price)
             {
                 hintText.text = "<color=#FF6060>Not enough gold</color>";
-                return;
+                return false;
             }
             RunState.Gold -= it.price;
+            Sfx.Play(Sfx.Coins);
             MarkSold(it);
             RefreshGold();
 
             if (it.card != null)
             {
                 RunState.Deck?.Add(it.card.Clone());
+                Sfx.Play(Sfx.CardPlay);
                 hintText.text = $"{it.card.title} added to your deck";
             }
             else OpenChooser(it.gear, () => hintText.text = "Click an item to buy it");
+            return true;
         }
 
         void MarkSold(Item it)
@@ -204,6 +278,7 @@ namespace RunMap
         IEnumerator OpenChestRoutine()
         {
             chestButton.interactable = false;
+            Sfx.Play(Sfx.ChestOpen);
             hintText.text = "";
             Vector2 to = lidHome + new Vector2(40f, 90f);
             for (float t = 0; t < 1f; t += Time.deltaTime / 0.4f)
@@ -215,14 +290,15 @@ namespace RunMap
                 yield return null;
             }
 
-            int gold = UnityEngine.Random.Range(chestGoldMin, chestGoldMax + 1);
+            int gold = GameRng.Range(chestGoldMin, chestGoldMax + 1);
             RunState.Gold += gold;
+            Sfx.Play(Sfx.Coins);
             RefreshGold();
             hintText.text = $"<color=#FFD24D>+{gold} Gold</color>";
             yield return new WaitForSeconds(0.8f);
 
             chestButton.gameObject.SetActive(false);
-            if (UnityEngine.Random.value < chestGearChance)
+            if (GameRng.Value < chestGearChance)
             {
                 titleText.text = "Equipment found";
                 hintText.text = $"+{gold} Gold  ·  Click the item to equip it";
@@ -240,10 +316,338 @@ namespace RunMap
                     AddCard(c, 0, it =>
                     {
                         RunState.Deck?.Add(it.card.Clone());
+                        Sfx.Play(Sfx.CardPlay);
                         Close();
                     });
             }
             ShowLeave("Skip");
+        }
+
+        // ───────────────────────── Thưởng sau trận ─────────────────────────
+
+        /// <summary>Thắng trận: chọn 1 trong 3 lá để thêm vào bộ bài, hoặc Skip.</summary>
+        public void OpenCardReward(Action close)
+        {
+            Begin("Card Reward", close);
+            hintText.text = "Pick one card to add to your deck";
+            foreach (var c in PickCards(chestCardChoices))
+                AddCard(c, 0, it =>
+                {
+                    RunState.Deck?.Add(it.card.Clone());
+                    Sfx.Play(Sfx.CardPlay);
+                    Close();
+                });
+            ShowLeave("Skip");
+        }
+
+        /// <summary>Đồ rơi trên màn thắng trận: bấm món đồ để chọn người mặc, Skip để bỏ.</summary>
+        public void OpenLoot(EquipmentData item, Action close)
+        {
+            Begin("Loot", close);
+            hintText.text = "Click the item to equip it";
+            AddGear(item, 0, it =>
+            {
+                MarkSold(it);
+                OpenChooser(it.gear, Close);
+            });
+            ShowLeave("Skip");
+        }
+
+        // ───────────────────────── Rest: Epiphany ─────────────────────────
+
+        /// <summary>Rest Site: chọn 1 trong 3 — Epiphany (nâng cấp bài), Rest (hồi máu), Therapy (giảm Sanity).</summary>
+        public void OpenRest(Action close)
+        {
+            Begin("Rest Site", close);
+            RestMenu();
+            ShowLeave("Leave");
+        }
+
+        void RestMenu()
+        {
+            ClearItems();
+            titleText.text = "Rest Site";
+            hintText.text = RestStatus();
+            AddOption("Epiphany", "Awaken one card", () => OpenEpiphany(0, RestMenu));
+            AddOption("Rest", $"Heal {RunState.RestHealRatio:P0} max HP", () =>
+            {
+                RunState.RestHeal();
+                Close();
+            });
+            AddOption("Therapy", $"All heroes -{RunState.TherapyRelief:P0} Sanity, -1 Scar", () =>
+            {
+                RunState.RelieveSanity(RunState.TherapyRelief);
+                RunState.HealScars(1);
+                Close();
+            });
+        }
+
+        /// <summary>Máu và Sanity hiện tại để người chơi cân nhắc.</summary>
+        static string RestStatus()
+        {
+            string hp = RunState.PartyHp > 0 ? $"HP {RunState.PartyHp}/{RunState.PartyMaxHp}" : "HP full";
+            if (RunState.Sanity == null) return hp;
+            var parts = new List<string> { hp };
+            for (int i = 0; i < RunState.Sanity.Length; i++) parts.Add(SanityLabel(i));
+            return string.Join("  ·  ", parts);
+        }
+
+        static string SanityLabel(int i) =>
+            $"{HeroInfo.Name((Hero)i)} {RunState.Sanity[i]:P0}{(RunState.Insane[i] ? " <color=#E080FF>INSANE</color>" : "")}" +
+            (RunState.ScarCount(i) > 0 ? $" <color=#FF8A8A>{RunState.ScarCount(i)} Scar{(RunState.ScarCount(i) > 1 ? "s" : "")}</color>" : "");
+
+        /// <summary>Nút lựa chọn = bản sao nút Leave, xếp trong hàng bài. Không đủ Gold thì nút mờ.</summary>
+        Item AddOption(string title, string desc, Action onClick, int price = 0)
+        {
+            var b = Instantiate(leaveButton, cardRow);
+            b.gameObject.SetActive(true); // nút Leave gốc thường đang bị Begin() ẩn, bản sao ẩn theo
+            b.onClick.RemoveAllListeners();
+            ((RectTransform)b.transform).sizeDelta = new Vector2(380f, 200f);
+            b.GetComponentInChildren<TMP_Text>().text =
+                string.IsNullOrEmpty(desc) ? $"<b>{title}</b>" : $"<b>{title}</b>\n<size=65%>{desc}</size>";
+            var it = new Item { go = b.gameObject, button = b };
+            Add(it, _ => onClick());
+            b.interactable = RunState.Gold >= price;
+            return it;
+        }
+
+        bool Pay(int price)
+        {
+            if (RunState.Gold < price)
+            {
+                hintText.text = "<color=#FF6060>Not enough gold</color>";
+                return false;
+            }
+            RunState.Gold -= price;
+            Sfx.Play(Sfx.Coins);
+            RefreshGold();
+            return true;
+        }
+
+        /// <summary>Chọn 1 lá (mỗi tên hiện 1 lần), rồi chọn 1 trong tối đa 3 biến thể. Trả tiền khi chọn biến thể.
+        /// meditate = false: lá chưa bừng tỉnh (Epiphany); true: lá đã bừng tỉnh, đổi sang biến thể khác (Meditation).</summary>
+        void OpenEpiphany(int price, Action back, bool meditate = false)
+        {
+            var seen = new HashSet<string>();
+            Func<CardData, bool> eligible = meditate ? CardLibrary.CanMeditate : CardLibrary.CanAwaken;
+            var cards = RunState.Deck?.FindAll(c => eligible(c) && seen.Add(c.title));
+            if (cards == null || cards.Count == 0)
+            {
+                // ở lại menu hiện tại để chọn cái khác
+                hintText.text = meditate ? "<color=#FF6060>No awakened card to meditate on</color>"
+                                         : "<color=#FF6060>No card can awaken right now</color>";
+                return;
+            }
+            ClearItems();
+            titleText.text = meditate ? "Meditation" : "Epiphany";
+            hintText.text = meditate ? "Choose an awakened card to reshape" : "Choose a card to awaken";
+            foreach (var c in cards) AddCard(c, 0, it => ShowEpiphanyChoices(it.card, price, meditate));
+            AddOption("Back", "", back);
+        }
+
+        void ShowEpiphanyChoices(CardData card, int price, bool meditate)
+        {
+            ClearItems();
+            titleText.text = $"{(meditate ? "Meditation" : "Epiphany")}: {card.title}";
+            hintText.text = "Choose one form";
+            ConceptPopup.Request(ConceptPopup.Epiphany);
+            var options = meditate ? CardLibrary.Meditations(card, CardLibrary.DivineChance)
+                                   : CardLibrary.Epiphanies(card, CardLibrary.DivineChance);
+            foreach (var v in options)
+                AddCard(v, 0, it =>
+                {
+                    if (!Pay(price)) return;
+                    RunState.Deck[RunState.Deck.IndexOf(card)] = it.card;
+                    Close();
+                });
+        }
+
+        // ───────────────────────── Phòng "?": sự kiện tiêu tiền ─────────────────────────
+
+        /// <summary>Phòng "?" ra Event: chọn ngẫu nhiên 1 trong 3 sự kiện.</summary>
+        public void OpenEvent(Action close)
+        {
+            switch (GameRng.Range(0, 3))
+            {
+                case 0: OpenCoinFlip(close); break;
+                case 1: OpenChapel(close); break;
+                default: OpenSmith(close); break;
+            }
+        }
+
+        // ── Kẻ Tung Xu ──
+
+        void OpenCoinFlip(Action close)
+        {
+            Begin("The Coin Tosser", close);
+            hintText.text = "A masked stranger spins a coin. \"Care to wager?\"";
+            foreach (int bet in coinBets)
+                AddOption($"Bet {bet} Gold", "Win: double it", () => { if (Pay(bet)) CallSide(bet, 0); }, bet);
+            ShowLeave("Leave");
+        }
+
+        /// <summary>Tiền đã đặt lên bàn: phải tung, không rời đi được.</summary>
+        void CallSide(int pot, int doubles)
+        {
+            ClearItems();
+            leaveButton.gameObject.SetActive(false);
+            hintText.text = $"On the table: <color=#FFD24D>{pot} Gold</color>. Call it!";
+            AddOption("Heads", "Sun", () => StartCoroutine(Flip(pot, doubles, true)));
+            AddOption("Tails", "Moon", () => StartCoroutine(Flip(pot, doubles, false)));
+        }
+
+        IEnumerator Flip(int pot, int doubles, bool callHeads)
+        {
+            ClearItems();
+            hintText.text = "";
+            var coin = new GameObject("Coin", typeof(RectTransform), typeof(Image));
+            coin.transform.SetParent(cardRow, false);
+            ((RectTransform)coin.transform).sizeDelta = new Vector2(260f, 260f);
+            var img = coin.GetComponent<Image>();
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            items.Add(new Item { go = coin });   // ClearItems sẽ huỷ
+            FitCardRow();
+
+            var t = coin.transform;
+            bool heads = GameRng.Value < 0.5f;
+            int halfTurns = heads ? 12 : 13;   // số nửa vòng chẵn = dừng ở mặt Ngửa (mặt bắt đầu)
+            const float duration = 1.4f;
+            for (float k = 0; k < duration; k += Time.deltaTime)
+            {
+                float e = 1f - (1f - k / duration) * (1f - k / duration);   // quay chậm dần
+                float angle = e * halfTurns * Mathf.PI;
+                float toss = 1f + 0.35f * Mathf.Sin(k / duration * Mathf.PI); // tung lên gần màn hình rồi rơi xuống
+                t.localScale = new Vector3(Mathf.Max(0.04f, Mathf.Abs(Mathf.Cos(angle))) * toss, toss, 1f);
+                bool headsUp = Mathf.FloorToInt(angle / Mathf.PI + 0.5f) % 2 == 0;
+                img.sprite = headsUp ? CoinArt.Heads : CoinArt.Tails;
+                yield return null;
+            }
+            t.localScale = Vector3.one;
+            img.sprite = heads ? CoinArt.Heads : CoinArt.Tails;
+            hintText.text = heads ? "<b>HEADS</b> (Sun)" : "<b>TAILS</b> (Moon)";
+            yield return new WaitForSeconds(0.7f);
+
+            ClearItems();
+            string side = heads ? "Heads" : "Tails";
+            if (heads == callHeads)
+            {
+                pot *= 2;
+                hintText.text = $"<color=#7CFC7C>{side}! The pot is now {pot} Gold.</color>";
+                AddOption("Cash out", $"Take {pot} Gold", () =>
+                {
+                    RunState.Gold += pot;
+                    RefreshGold();
+                    Close();
+                });
+                if (doubles < coinMaxDoubles)
+                    AddOption("Double or nothing", $"Risk {pot} to win {pot * 2}", () => CallSide(pot, doubles + 1));
+            }
+            else
+            {
+                int h = GameRng.Range(0, HeroInfo.Count);
+                RunState.RaiseSanity(h, coinLoseSanity);
+                hintText.text = $"<color=#FF6060>{side}... You lose {pot} Gold. {HeroInfo.Name((Hero)h)} +{coinLoseSanity:P0} Sanity.</color>";
+                ShowLeave("Leave");
+            }
+        }
+
+        // ── Nhà Nguyện Đổ Nát ──
+
+        void OpenChapel(Action close)
+        {
+            Begin("Ruined Chapel", close);
+            ChapelMenu();
+            ShowLeave("Leave");
+        }
+
+        void ChapelMenu()
+        {
+            ClearItems();
+            titleText.text = "Ruined Chapel";
+            hintText.text = RestStatus();
+            AddOption("Pray", $"{prayPrice} Gold: one hero -{prayRelief:P0} Sanity, remove all Scars",
+                () => PickHero(h => RunState.Sanity[h] > 0f || RunState.ScarCount(h) > 0, h =>
+                {
+                    if (!Pay(prayPrice)) return;
+                    RunState.RelieveSanity(prayRelief, h);
+                    RunState.HealScars(RunState.MaxScars, h);
+                    Close();
+                }), prayPrice);
+            AddOption("Exorcism", $"{curePrice} Gold: cure one INSANE hero",
+                () => PickHero(h => RunState.Insane[h], h =>
+                {
+                    if (!Pay(curePrice)) return;
+                    RunState.CureInsane(h);
+                    Close();
+                }), curePrice);
+            AddOption("Steal the offerings", $"+{stealGold} Gold, all heroes +{stealSanity:P0} Sanity", () =>
+            {
+                RunState.Gold += stealGold;
+                for (int h = 0; h < HeroInfo.Count; h++) RunState.RaiseSanity(h, stealSanity);
+                Close();
+            });
+        }
+
+        void PickHero(Func<int, bool> eligible, Action<int> onPick)
+        {
+            var heroes = new List<int>();
+            if (RunState.Sanity != null)
+                for (int h = 0; h < HeroInfo.Count; h++) if (eligible(h)) heroes.Add(h);
+            if (heroes.Count == 0)
+            {
+                hintText.text = "<color=#FF6060>No hero needs this</color>";
+                return;
+            }
+            ClearItems();
+            hintText.text = "Choose a hero";
+            foreach (int h in heroes) AddOption(HeroInfo.Name((Hero)h), SanityLabel(h), () => onPick(h));
+            AddOption("Back", "", ChapelMenu);
+        }
+
+        // ── Thợ Rèn Ký Ức ──
+
+        void OpenSmith(Action close)
+        {
+            Begin("Memory Smith", close);
+            SmithMenu();
+            ShowLeave("Leave");
+        }
+
+        void SmithMenu()
+        {
+            ClearItems();
+            titleText.text = "Memory Smith";
+            hintText.text = "\"Every card remembers what it could become.\"";
+            AddOption("Awaken", $"{smithEpiphanyPrice} Gold: Epiphany one card",
+                () => OpenEpiphany(smithEpiphanyPrice, SmithMenu), smithEpiphanyPrice);
+            AddOption("Meditate", $"{smithMeditatePrice} Gold: re-awaken one awakened card",
+                () => OpenEpiphany(smithMeditatePrice, SmithMenu, true), smithMeditatePrice);
+            var forget = AddOption("Forget", $"{smithRemovePrice} Gold: remove one card", () => PickDeckCard("Choose a card to remove", c =>
+            {
+                if (!Pay(smithRemovePrice)) return;
+                RunState.Deck.Remove(c);
+                Close();
+            }, SmithMenu), smithRemovePrice);
+            if (RunState.Deck == null || RunState.Deck.Count <= minDeckSize) forget.button.interactable = false;
+            AddOption("Echo", $"{smithCopyPrice} Gold: duplicate one card", () => PickDeckCard("Choose a card to duplicate", c =>
+            {
+                if (!Pay(smithCopyPrice)) return;
+                RunState.Deck.Add(c.Clone());
+                Close();
+            }, SmithMenu), smithCopyPrice);
+        }
+
+        /// <summary>Hiện các lá trong deck (mỗi tên 1 lần), bấm để chọn; Back quay về back.</summary>
+        void PickDeckCard(string hint, Action<CardData> onPick, Action back)
+        {
+            if (RunState.Deck == null) return;
+            ClearItems();
+            hintText.text = hint;
+            var seen = new HashSet<string>();
+            foreach (var c in RunState.Deck)
+                if (!c.isDebuff && seen.Add(c.title)) AddCard(c, 0, it => onPick(it.card));
+            AddOption("Back", "", back);
         }
 
         // ───────────────────────── Chọn người mặc ─────────────────────────
@@ -254,6 +658,7 @@ namespace RunMap
             chooser.SetActive(true);
             chooserTitle.text = $"Equip <color=#{ColorUtility.ToHtmlStringRGB(item.TierColor)}>{item.name}</color> on";
             chooserStats.text = $"{EquipmentData.SlotName(item.slot)}  ·  {item.Stats().Replace("\n", "  ·  ")}";
+            GearSlotView.FitText(chooserStats);
 
             for (int i = 0; i < columns.Length; i++)
             {
@@ -267,11 +672,15 @@ namespace RunMap
                 col.roleText.text = HeroInfo.Role(hero);
                 var cur = RunState.GearOf(hero)[item.slot];
                 col.current.Show(cur, item.slot);
-                col.hintText.text = cur == null ? "Click to equip" : "Click to replace";
+                bool ok = item.CanEquip(hero);
+                col.hintText.text = !ok ? $"<color=#FF9090>{HeroInfo.Name(item.only.Value)} only</color>"
+                                  : cur == null ? "Click to equip" : "Click to replace";
+                col.button.interactable = ok;
                 col.button.onClick.RemoveAllListeners();
                 col.button.onClick.AddListener(() =>
                 {
                     RunState.Equip(hero, item);
+                    Sfx.Play(Sfx.Equip);
                     chooser.SetActive(false);
                     after();
                 });
@@ -286,18 +695,7 @@ namespace RunMap
 
         // ───────────────────────── Tiện ích ─────────────────────────
 
-        static List<CardData> PickCards(int count)
-        {
-            var pool = new List<Func<CardData>>(CardLibrary.RewardPool);
-            var result = new List<CardData>();
-            for (int i = 0; i < count && pool.Count > 0; i++)
-            {
-                int k = UnityEngine.Random.Range(0, pool.Count);
-                result.Add(pool[k]());
-                pool.RemoveAt(k);
-            }
-            return result;
-        }
+        static List<CardData> PickCards(int count) => CardLibrary.PickRewards(count);
 
         void AddCard(CardData c, int price, Action<Item> onClick)
         {
@@ -324,6 +722,7 @@ namespace RunMap
             }
             it.button.onClick.AddListener(() => { if (!it.sold) onClick(it); });
             items.Add(it);
+            FitCardRow();
         }
     }
 }

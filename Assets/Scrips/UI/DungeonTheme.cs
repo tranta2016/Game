@@ -6,8 +6,9 @@ using UnityEngine.UI;
 namespace GameUI
 {
     /// <summary>
-    /// Theme "Deep Dungeon": đá tối, viền đồng, đuốc cam. Không dùng ảnh: sprite đá vát góc (ShapeFactory.Plate)
-    /// tô màu bằng Image.color nên các màu code đặt lúc chạy (màu hero, màu tier) vẫn đúng.
+    /// Theme "Deep Dungeon": đá tối, viền đồng, đuốc cam.
+    /// Panel / nút / slider màu mặc định dùng ảnh skin 9-slice ở Resources/UI/Skin. Chỗ còn lại (viền Border/Frame đổi màu
+    /// tier/hero lúc chạy, lá bài, nền phủ kín màn) hoặc khi thiếu ảnh: sprite đá vát góc (ShapeFactory.Plate) tô bằng Image.color.
     /// Gọi Skin(root) ở Awake/Start của mỗi prefab UI.
     /// </summary>
     public static class DungeonTheme
@@ -24,8 +25,41 @@ namespace GameUI
         // Ảnh có nội dung riêng (chân dung, icon, thanh fill, rương) thì giữ nguyên
         static readonly string[] Keep = { "Icon", "Portrait", "Art", "Glow", "Fill", "Handle", "Body", "Lid", "Lock", "CostOrb", "Band" };
 
+        // Ảnh skin gen to (~450px): thu viền 9-slice còn 1/2.5 cho vừa nút cao 80px
+        const float SkinScale = 2.5f;
+        // Khung ô trang bị (cao 140-170px, chứa 3 dòng chữ): viền mảnh hơn, thanh đồng ~17px (GearSlotView.PadX/PadY tính theo số này)
+        public const float GearFrameScale = 3.5f;
+
+        static Sprite SkinArt(string name) => Resources.Load<Sprite>("UI/Skin/" + name);
+
         public static void Skin(Transform root)
         {
+            // slider trước, để Background của slider không bị lấy làm panel
+            foreach (var s in root.GetComponentsInChildren<Slider>(true))
+            {
+                var bg = s.transform.Find("Background");
+                if (bg != null && bg.TryGetComponent(out Image track) && UseSkin(track, SkinArt("ui_slider_track")))
+                {
+                    track.rectTransform.anchorMin = Vector2.zero;   // khung rãnh cần cả chiều cao slider, nửa giữa mặc định bị ép dẹt
+                    track.rectTransform.anchorMax = Vector2.one;
+                }
+                if (s.fillRect && s.fillRect.TryGetComponent(out Image f)) f.color = Torch;
+                if (s.handleRect && s.handleRect.TryGetComponent(out Image h))
+                {
+                    var knob = SkinArt("ui_slider_handle");
+                    if (knob != null)
+                    {
+                        h.sprite = knob;
+                        h.type = Image.Type.Simple;
+                        h.preserveAspect = true;
+                        h.color = Color.white;
+                        var size = h.rectTransform.sizeDelta;
+                        h.rectTransform.sizeDelta = new Vector2(Mathf.Max(size.x, ((RectTransform)s.transform).rect.height), size.y);   // núm tròn to bằng chiều cao slider
+                    }
+                    else { h.sprite = ShapeFactory.Plate; h.type = Image.Type.Sliced; h.color = Bronze; }
+                }
+            }
+
             foreach (var img in root.GetComponentsInChildren<Image>(true))
             {
                 if (img.sprite != null || System.Array.Exists(Keep, k => img.name.Contains(k))) continue;
@@ -34,17 +68,17 @@ namespace GameUI
                 else if (img.color.a < 0.9f) img.color = new Color(Shadow.r, Shadow.g, Shadow.b, Mathf.Max(img.color.a, 0.8f)); // lớp phủ tối
                 else
                 {
-                    img.sprite = ShapeFactory.Plate;
-                    img.type = Image.Type.Sliced;
-                    // màu mặc định (tối/xám) → đá; màu có chủ ý (tier, hero) → giữ, chỉ thêm vân đá
-                    if (Saturation(img.color) < 0.25f) img.color = img.name.Contains("Inner") ? StoneDark : Stone;
+                    bool skinned = Skinnable(img) && !FullScreen(img)
+                        && UseSkin(img, SkinArt(img.name.Contains("Inner") ? "ui_panel_inner" : "ui_panel"),
+                                   img.GetComponentInParent<GearSlotView>(true) != null ? GearFrameScale : SkinScale);
+                    if (!skinned)
+                    {
+                        img.sprite = ShapeFactory.Plate;
+                        img.type = Image.Type.Sliced;
+                        // màu mặc định (tối/xám) → đá; màu có chủ ý (tier, hero) → giữ, chỉ thêm vân đá
+                        if (Saturation(img.color) < 0.25f) img.color = img.name.Contains("Inner") ? StoneDark : Stone;
+                    }
                 }
-            }
-
-            foreach (var s in root.GetComponentsInChildren<Slider>(true))
-            {
-                if (s.fillRect && s.fillRect.TryGetComponent(out Image f)) f.color = Torch;
-                if (s.handleRect && s.handleRect.TryGetComponent(out Image h)) { h.sprite = ShapeFactory.Plate; h.type = Image.Type.Sliced; h.color = Bronze; }
             }
 
             foreach (var t in root.GetComponentsInChildren<TMP_Text>(true))
@@ -59,14 +93,38 @@ namespace GameUI
             }
         }
 
+        /// <summary>Gắn ảnh skin 9-slice, bỏ tô màu. False nếu thiếu ảnh (chỗ gọi dùng đá vát).</summary>
+        static bool UseSkin(Image img, Sprite s, float scale = SkinScale)
+        {
+            if (s == null) return false;
+            img.sprite = s;
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = scale;
+            img.color = Color.white;
+            return true;
+        }
+
+        // Chỉ chỗ màu mặc định (xám / xanh đá của prefab). Border/Frame đổi màu tier/hero lúc chạy; lá bài phải giống lá trong trận.
+        static bool Skinnable(Image img) =>
+            Saturation(img.color) < 0.4f && !img.name.Contains("Border") && !img.name.Contains("Frame")
+            && img.GetComponentInParent<CardUiView>(true) == null;
+
+        // Nền phủ kín màn (Background, Chooser...): khung skin sẽ dính sát mép màn hình
+        static bool FullScreen(Image img) =>
+            img.rectTransform.anchorMin == Vector2.zero && img.rectTransform.anchorMax == Vector2.one;
+
         static void SkinButton(Button b, Image img)
         {
-            img.sprite = ShapeFactory.Plate;
-            img.type = Image.Type.Sliced;
-            if (Saturation(img.color) < 0.25f) img.color = StoneWarm;
-            if (!img.TryGetComponent(out Outline o)) o = img.gameObject.AddComponent<Outline>();
-            o.effectColor = Bronze;
-            o.effectDistance = new Vector2(2f, -2f);
+            bool skinned = Skinnable(img) && UseSkin(img, SkinArt("ui_button"));
+            if (!skinned)
+            {
+                img.sprite = ShapeFactory.Plate;
+                img.type = Image.Type.Sliced;
+                if (Saturation(img.color) < 0.25f) img.color = StoneWarm;
+                if (!img.TryGetComponent(out Outline o)) o = img.gameObject.AddComponent<Outline>();
+                o.effectColor = Bronze;
+                o.effectDistance = new Vector2(2f, -2f);
+            }
 
             var cb = b.colors;
             cb.normalColor = Color.white;

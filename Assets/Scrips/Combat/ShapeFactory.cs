@@ -121,12 +121,13 @@ namespace Combat
         }
 
         /// <summary>Ảnh nền phủ kín khung camera (giữ tỉ lệ, cắt phần thừa), gắn vào camera nên cuộn theo.</summary>
-        public static void MakeBackground(Camera cam, Sprite sprite)
+        /// <param name="anchorOnImage">Điểm trên ảnh (0..1) cần ghim vào anchorInWorld (toạ độ so với camera); null = căn giữa.</param>
+        public static void MakeBackground(Camera cam, Sprite sprite, Vector2? anchorOnImage = null, Vector2 anchorInWorld = default)
         {
             if (sprite == null) return;
             // -98: nằm trên object "Background" cũ đặt sẵn trong scene (sortingOrder -99)
             var sr = MakeSprite(cam.transform, "Background", sprite, Color.white, Vector2.one, new Vector3(0, 0, 20), -98);
-            sr.gameObject.AddComponent<BackgroundFit>().Init(cam, sprite);
+            sr.gameObject.AddComponent<BackgroundFit>().Init(cam, sprite, anchorOnImage, anchorInWorld);
         }
 
         /// <summary>

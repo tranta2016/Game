@@ -27,7 +27,11 @@ namespace RunMap
             public Transform root;
             public SpriteRenderer ring, fill, mark;
             public TextMeshPro label;
+            public Transform leafL, leafR;   // chỉ cửa "Enter the Dungeon"
         }
+
+        const float DoorWidth = 1.3f;
+        bool opening;   // đang chạy animation mở cửa: khoá input
 
         class EdgeView
         {
@@ -55,13 +59,15 @@ namespace RunMap
         void Start()
         {
             if (!RunState.Active) RunState.NewRun(System.Environment.TickCount);
-            RunState.ResumeScene = SceneManager.GetActiveScene().name;
             GameUI.EquipmentScreen.Spawn();
+            GameUI.DeckScreen.Spawn();
 #if UNITY_EDITOR
             string err = MapGenerator.Validate(RunState.Map);
             if (err != null) Debug.LogError($"Map seed {RunState.Map.seed} lỗi: {err}");
 #endif
             cam = Camera.main;
+            // Scene Map không có AudioListener: thêm vào camera để nghe được SFX
+            if (FindAnyObjectByType<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             cam.backgroundColor = BgColor;
             ShapeFactory.MakeBackground(cam, GameArt.ArtLibrary.MapBackground);
             panel = MapPanel.Spawn();
@@ -76,9 +82,19 @@ namespace RunMap
             float focusY = RunState.Current != null ? NodePos(RunState.Current).y + 2.5f : 0f;
             SetCamY(focusY);
 
+            // Continue khi đang dở một phòng: vào lại đúng phòng đó (Choose tự lưu lại)
+            var resume = RunState.TakeEntering();
+            if (resume != null)
+            {
+                Choose(resume);
+                return;
+            }
+            RunState.Save();   // còn PendingChest thì thoát giữa rương vẫn mở lại được
+
             if (RunState.PendingChest)
             {
                 RunState.PendingChest = false;
+                GameRng.Seed(RunState.RoomSeed(RunState.Current, 1));
                 hud.SetActive(false);
                 panel.OpenChest("Elite Reward", OnPanelClosed);
             }
@@ -89,7 +105,7 @@ namespace RunMap
         float Radius(MapNode n) => n.type switch
         {
             NodeType.Boss => 1.05f,
-            NodeType.Ancient => 0.75f,
+            NodeType.Ancient => 0.85f,   // cửa: đường đi bắt đầu từ đỉnh vòm
             _ => nodeRadius,
         };
 
@@ -135,6 +151,11 @@ namespace RunMap
             go.transform.SetParent(parent, false);
             go.transform.localPosition = NodePos(n);
             v.root = go.transform;
+            if (n.type == NodeType.Ancient)
+            {
+                BuildDoor(v);
+                return v;
+            }
 
             float r = Radius(n);
             v.mark = ShapeFactory.MakeSprite(v.root, "Visited", ShapeFactory.Circle, EdgeVisitedColor,
@@ -147,6 +168,80 @@ namespace RunMap
             v.label = ShapeFactory.MakeText(v.root, "Label", icon != null ? "" : TypeSymbol(n.type),
                 n.type == NodeType.Boss ? 4.5f : 4f, Color.white, Vector3.zero, 5, Vector2.one * r * 2f, FontStyles.Bold);
             return v;
+        }
+
+        /// <summary>
+        /// Node Ancient vẽ thành cửa hầm ngục: lòng cửa tối, ánh sáng (hiện khi đã vào), 2 cánh gỗ, khung đá, chữ bên dưới.
+        /// Có ảnh Node Ancient trong ArtLibrary thì ảnh đó thay cho khung + cánh (không có animation cánh).
+        /// </summary>
+        void BuildDoor(NodeView v)
+        {
+            float w = DoorWidth, h = DoorWidth * DoorArt.Aspect;
+            var size = new Vector2(w, h);
+            v.fill = ShapeFactory.MakeSprite(v.root, "Interior", DoorArt.Interior, Color.white, size, Vector3.zero, 3);
+            v.mark = ShapeFactory.MakeSprite(v.root, "Glow", DoorArt.Glow, Color.white, size, Vector3.zero, 4);
+
+            var icon = GameArt.ArtLibrary.Node(NodeType.Ancient);
+            if (icon == null)
+            {
+                v.leafL = ShapeFactory.MakeSprite(v.root, "LeafL", DoorArt.LeafL, Color.white, size,
+                    new Vector3((DoorArt.HingeL - 0.5f) * w, 0, 0), 5).transform;
+                v.leafR = ShapeFactory.MakeSprite(v.root, "LeafR", DoorArt.LeafR, Color.white, size,
+                    new Vector3((DoorArt.HingeR - 0.5f) * w, 0, 0), 5).transform;
+                if (v.node.visited) SetDoorOpen(v, 1f);
+            }
+            v.ring = ShapeFactory.MakeSprite(v.root, "Frame", icon != null ? icon : DoorArt.Frame, Color.white, size, Vector3.zero, 6);
+
+            v.label = ShapeFactory.MakeText(v.root, "Label", "Enter the Dungeon", 3f, GameUI.DungeonTheme.Torch,
+                new Vector3(0, -h / 2f - 0.25f, 0), 7, new Vector2(4f, 0.5f), FontStyles.Bold);
+            v.label.outlineWidth = 0.2f;
+            v.label.outlineColor = Color.black;
+        }
+
+        /// <summary>k = 0 đóng, 1 mở: cánh co về phía bản lề.</summary>
+        static void SetDoorOpen(NodeView v, float k)
+        {
+            if (v.leafL == null) return;
+            float full = DoorWidth;   // sprite rộng 1 unit nên scale gốc = DoorWidth
+            float sx = Mathf.Lerp(full, full * 0.12f, k);
+            v.leafL.localScale = new Vector3(sx, v.leafL.localScale.y, 1f);
+            v.leafR.localScale = new Vector3(sx, v.leafR.localScale.y, 1f);
+        }
+
+        /// <summary>Cánh cửa mở ra, ánh sáng loé từ trong, rồi mở rương quà đầu run.</summary>
+        System.Collections.IEnumerator EnterDungeon(NodeView v)
+        {
+            opening = true;
+            GameAudio.Sfx.Play(GameAudio.Sfx.Door);
+            hovered = null;
+            tooltipText.text = "";
+            v.root.localScale = Vector3.one;
+            var glowBase = v.mark.color;
+            for (float t = 0; t < 0.7f; t += Time.deltaTime)
+            {
+                float k = 1f - (1f - t / 0.7f) * (1f - t / 0.7f);
+                SetDoorOpen(v, k);
+                v.mark.color = new Color(glowBase.r, glowBase.g, glowBase.b, k);
+                yield return null;
+            }
+            SetDoorOpen(v, 1f);
+            v.mark.color = new Color(glowBase.r, glowBase.g, glowBase.b, 1f);
+
+            // Loé sáng: ánh sáng phồng ra rồi thu về
+            var g = v.mark.transform;
+            Vector3 gs = g.localScale;
+            for (float t = 0; t < 0.35f; t += Time.deltaTime)
+            {
+                g.localScale = gs * (1f + 0.25f * Mathf.Sin(t / 0.35f * Mathf.PI));
+                yield return null;
+            }
+            g.localScale = gs;
+            CombatFx.Shake(0.06f);
+            yield return new WaitForSeconds(0.2f);
+
+            opening = false;
+            hud.SetActive(false);
+            panel.OpenChest("Ancient's Blessing", OnPanelClosed);
         }
 
         void BuildHud()
@@ -166,7 +261,7 @@ namespace RunMap
                 new Vector3(0, -h + 0.45f, 0), 20, new Vector2(8f, 0.6f), FontStyles.Bold);
 
             // Chú thích ký hiệu góc phải
-            var types = new[] { NodeType.Ancient, NodeType.Combat, NodeType.Elite, NodeType.Event, NodeType.Rest, NodeType.Shop, NodeType.Treasure, NodeType.Boss };
+            var types = new[] { NodeType.Combat, NodeType.Elite, NodeType.Event, NodeType.Rest, NodeType.Shop, NodeType.Treasure, NodeType.Boss };
             float legendH = types.Length * 0.6f + 0.3f;
             // Đẩy xuống dưới nút Equipment (prefab: cao 60 + lề 20 + khe 10px, CanvasScaler 1920x1080 match 0.5)
             float top = h - 90f * Mathf.Sqrt(Screen.width / 1920f * Screen.height / 1080f) * 2f * h / Screen.height;
@@ -195,7 +290,7 @@ namespace RunMap
             if (RunState.Current == null) available.UnionWith(RunState.Map.floors[0]);
             else available.UnionWith(RunState.Current.next);
 #if UNITY_EDITOR
-            if (debugMode) foreach (var v in nodes) available.Add(v.node);
+            if (debugMode) foreach (var v in nodes) if (!v.node.visited) available.Add(v.node); // node đã qua: không nhấp nháy, không chọn lại
 #endif
 
             int curFloor = RunState.Current?.floor ?? -1;
@@ -232,14 +327,14 @@ namespace RunMap
 
         void Update()
         {
-            if (GameUI.PauseMenu.IsOpen || GameUI.EquipmentScreen.IsOpen)
+            if (GameUI.UiKit.Blocking)
             {
                 pressing = false; // lần thả chuột để đóng menu không được tính là chọn node
                 return;
             }
             var mouse = Mouse.current;
             if (mouse == null || cam == null) return;
-            if (panel.IsOpen)
+            if (panel.IsOpen || opening)
             {
                 pressing = false;
                 return;
@@ -291,7 +386,8 @@ namespace RunMap
                 else if (available.Contains(v.node)) s = 1f + 0.08f * Mathf.Sin(Time.time * 5f + v.node.col);
                 v.root.localScale = Vector3.one * s;
             }
-            tooltipText.text = hovered != null ? TypeName(hovered.node.type) : "";
+            // cửa đã có chữ "Enter the Dungeon" ngay bên dưới, không hiện tooltip trùng
+            tooltipText.text = hovered != null && hovered.node.type != NodeType.Ancient ? TypeName(hovered.node.type) : "";
         }
 
         void SetCamY(float y)
@@ -303,8 +399,12 @@ namespace RunMap
 
         void Choose(MapNode n)
         {
+            RunState.Save(n);                       // trước khi vào: thoát giữa phòng thì Continue vào lại phòng này
+            if (n.type != NodeType.Ancient) GameAudio.Sfx.Play(GameAudio.Sfx.Step);
+            GameRng.Seed(RunState.RoomSeed(n));     // cùng phòng → cùng quái, cùng bài, cùng hàng
             n.visited = true;
             RunState.Current = n;
+            RunState.RecoverOnNode();   // hồi Sanity theo node, không xuống dưới mức sẹo
             if (n.type == NodeType.Combat || n.type == NodeType.Elite || n.type == NodeType.Boss)
             {
                 SceneManager.LoadScene(combatScene);
@@ -322,15 +422,15 @@ namespace RunMap
             }
             if (room == NodeType.Shop) { hud.SetActive(false); panel.OpenShop(OnPanelClosed); }
             else if (room == NodeType.Treasure) { hud.SetActive(false); panel.OpenChest("Treasure", OnPanelClosed); }
-            // shortcut: Event chưa có sự kiện thật nên tạm mở rương; thay khi làm hệ thống Event
-            else if (room == NodeType.Event) { hud.SetActive(false); panel.OpenChest("Mysterious Chest", OnPanelClosed); }
-            // shortcut: Ancient chưa có danh sách phúc lành (kiểu Neow) nên tạm mở rương; thay khi làm hệ thống Ancient
-            else if (room == NodeType.Ancient) { hud.SetActive(false); panel.OpenChest("Ancient's Blessing", OnPanelClosed); }
-            // shortcut: Rest chưa có gameplay, chỉ đánh dấu đã đi qua
+            else if (room == NodeType.Event) { hud.SetActive(false); panel.OpenEvent(OnPanelClosed); }
+            // Cửa "Enter the Dungeon": mở cửa rồi mở rương quà đầu run
+            else if (room == NodeType.Ancient) StartCoroutine(EnterDungeon(nodes.Find(v => v.node == n)));
+            else if (room == NodeType.Rest) { hud.SetActive(false); panel.OpenRest(OnPanelClosed); }
         }
 
         void OnPanelClosed()
         {
+            RunState.Save();
             hud.SetActive(true);
             RefreshStates();
         }
@@ -369,7 +469,7 @@ namespace RunMap
             NodeType.Shop => "Shop",
             NodeType.Event => "Event",
             NodeType.Treasure => "Treasure",
-            NodeType.Ancient => "Ancient",
+            NodeType.Ancient => "Enter the Dungeon",
             _ => "Boss",
         };
     }

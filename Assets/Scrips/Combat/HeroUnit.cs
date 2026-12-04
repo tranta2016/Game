@@ -20,7 +20,6 @@ namespace Combat
         Sprite normalSprite, panicSprite, ultSprite;
         bool casting;   // đang tung Ultimate
         Color restColor;
-        SpriteRenderer madAura;
         Vector3 homePos;
 
         // Ô chân dung trên HUD
@@ -37,10 +36,6 @@ namespace Combat
             homePos = transform.position;
             Color c = HeroInfo.Color(hero);
             restColor = sprite != null ? Color.white : c;
-
-            madAura = ShapeFactory.MakeSprite(transform, "MadAura", ShapeFactory.Circle, new Color(0.6f, 0.1f, 0.8f, 0.45f),
-                new Vector2(size.x * 1.45f, size.y * 1.25f), Vector3.zero, 9);
-            madAura.enabled = false;
 
             body = ShapeFactory.MakeSprite(transform, "Body", sprite != null ? sprite : ShapeFactory.Circle,
                 restColor, size, Vector3.zero, 10);
@@ -109,7 +104,6 @@ namespace Combat
             sanFill.localPosition = new Vector3(barX - barWidth / 2f + w / 2f, sanFill.localPosition.y, 0);
             sanText.text = $"Sanity {Mathf.CeilToInt(sanity)}/{maxSanity:0}";
 
-            madAura.enabled = insane;
             if (normalSprite != null)
                 body.sprite = casting && ultSprite != null ? ultSprite
                             : insane && panicSprite != null ? panicSprite
@@ -117,6 +111,7 @@ namespace Combat
             panelBorder.color = insane ? new Color(0.75f, 0.2f, 0.95f) : HeroInfo.Color(id);
             if (insane) stateText.text = "INSANE";
             else if (freeUlt) stateText.text = "<color=#FFD24A>FREE ULT</color>";
+            else if (RunMap.RunState.ScarCount((int)id) > 0) stateText.text = $"<color=#FF8A8A>Scar {RunMap.RunState.ScarCount((int)id)}</color>";
             else stateText.text = "";
         }
 

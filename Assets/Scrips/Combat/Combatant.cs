@@ -15,6 +15,8 @@ namespace Combat
         public int block;
         public int strength;
         public int weak;    // số lượt còn bị Weak (gây ít sát thương hơn)
+        public int vulnerable;  // số lượt còn bị Vulnerable (nhận +50% sát thương)
+        public int bleed;       // mất máu bằng Bleed lúc hành động, rồi Bleed −1
 
         public bool IsDead => hp <= 0;
 
@@ -40,7 +42,9 @@ namespace Combat
         protected float BarY => barY;
 
         /// <param name="hudOnTop">true: thanh máu, tên, trạng thái nằm trên đầu (dùng cho quái).</param>
-        public virtual void Build(string name, int hpMax, Color color, Sprite sprite, Vector2 size, bool hudOnTop = false)
+        /// <param name="maxBarWidth">Giới hạn bề ngang thanh máu (nhiều quái đứng sát nhau thì thanh máu co lại).</param>
+        public virtual void Build(string name, int hpMax, Color color, Sprite sprite, Vector2 size, bool hudOnTop = false,
+            float maxBarWidth = float.MaxValue, float breathe = 0.05f)
         {
             displayName = name;
             maxHp = hp = hpMax;
@@ -49,24 +53,34 @@ namespace Combat
 
             body = ShapeFactory.MakeSprite(transform, "Body", sprite != null ? sprite : ShapeFactory.Circle,
                 sprite != null ? Color.white : color, size, Vector3.zero, 10);
-            rig = CombatFx.Idle(body.transform, -size.y / 2f, 0.05f);
+            rig = CombatFx.Idle(body.transform, -size.y / 2f, breathe);
 
-            barWidth = Mathf.Max(1.8f, size.x);
+            barWidth = Mathf.Min(Mathf.Max(1.8f, size.x), maxBarWidth);
+            float hudK = Mathf.Min(1f, barWidth / 1.8f);   // thanh máu bị co thì chữ máu/tên co theo
             barY = hudOnTop ? size.y / 2f + 0.35f : -size.y / 2f - 0.7f;
             float nameY = hudOnTop ? barY + 0.36f : -size.y / 2f - 0.25f;
             float statusY = hudOnTop ? barY + 0.7f : barY - 0.4f;
             float blockX = hudOnTop ? barWidth / 2f + 0.32f : -barWidth / 2f - 0.3f;
 
-            ShapeFactory.MakeText(transform, "Name", name, hudOnTop ? 2.4f : 3f, Color.white,
-                new Vector3(0, nameY, 0), 12, new Vector2(4, 0.5f), FontStyles.Bold);
+            var nameText = ShapeFactory.MakeText(transform, "Name", name, (hudOnTop ? 2.4f : 3f) * hudK, Color.white,
+                new Vector3(0, nameY, 0), 12, new Vector2(Mathf.Min(4f, barWidth + 1.4f), 0.5f), FontStyles.Bold);
+            if (hudK < 1f)
+            {
+                // Tên dài tự co cho vừa khoảng trống thay vì tràn sang quái bên cạnh
+                nameText.textWrappingMode = TextWrappingModes.NoWrap;
+                nameText.enableAutoSizing = true;
+                nameText.fontSizeMax = nameText.fontSize;
+                nameText.fontSizeMin = 1.2f;
+            }
 
             // Thanh máu
             ShapeFactory.MakeSprite(transform, "HpBack", ShapeFactory.Square, new Color(0.1f, 0.1f, 0.1f, 0.9f),
                 new Vector2(barWidth + 0.08f, 0.32f), new Vector3(0, barY, 0), 11);
             hpFill = ShapeFactory.MakeSprite(transform, "HpFill", ShapeFactory.Square, new Color(0.8f, 0.15f, 0.15f),
                 new Vector2(barWidth, 0.24f), new Vector3(0, barY, 0), 12).transform;
-            hpText = ShapeFactory.MakeText(transform, "HpText", "", 2.4f, Color.white,
-                new Vector3(0, barY, 0), 13, new Vector2(barWidth, 0.4f), FontStyles.Bold);
+            CombatArt.Frame(transform, "hp_bar_frame", new Vector2(barWidth, 0.24f), new Vector3(0, barY, 0), 13);
+            hpText = ShapeFactory.MakeText(transform, "HpText", "", 2.4f * hudK, Color.white,
+                new Vector3(0, barY, 0), 14, new Vector2(barWidth, 0.4f), FontStyles.Bold);
 
             // Huy hiệu giáp bên trái thanh máu
             blockBadge = new GameObject("Block");
@@ -94,6 +108,9 @@ namespace Combat
             Refresh();
         }
 
+        /// <summary>Lắc lư nhẹ quanh chân (dùng cho quái nổi trên nước). Hiệu ứng chết tự dừng tween này.</summary>
+        public void Sway(float degrees) => CombatFx.Sway(rig, degrees);
+
         public void Refresh()
         {
             float ratio = maxHp > 0 ? (float)hp / maxHp : 0f;
@@ -113,6 +130,8 @@ namespace Combat
             }
             string s = strength != 0 ? $"Strength {strength:+#;-#}" : "";
             if (weak > 0) s += (s.Length > 0 ? "  " : "") + $"<color=#9FD3FF>Weak {weak}</color>";
+            if (vulnerable > 0) s += (s.Length > 0 ? "  " : "") + $"<color=#FF9F6A>Vuln {vulnerable}</color>";
+            if (bleed > 0) s += (s.Length > 0 ? "  " : "") + $"<color=#FF5A5A>Bleed {bleed}</color>";
             statusText.text = s;
         }
 
@@ -121,6 +140,8 @@ namespace Combat
             var items = new List<(string sprite, string label)>();
             if (strength != 0) items.Add(("status_strength", strength.ToString("+#;-#")));
             if (weak > 0) items.Add(("status_weak", weak.ToString()));
+            if (vulnerable > 0) items.Add(("status_vulnerable", vulnerable.ToString()));
+            if (bleed > 0) items.Add(("status_poison", bleed.ToString()));   // chưa có icon Bleed riêng: dùng tạm icon poison
 
             while (statusIcons.Count < items.Count)
             {
@@ -171,10 +192,21 @@ namespace Combat
 
         protected virtual void OnDamaged() { }
 
+        /// <summary>Mất máu trực tiếp, không qua giáp (Bleed).</summary>
+        public void LoseHp(int amount, string reason)
+        {
+            int lost = Mathf.Min(hp, Mathf.Max(0, amount));
+            hp -= lost;
+            Refresh();
+            FloatingText.Spawn(transform.position + Vector3.up * 0.8f, $"-{lost} ({reason})", new Color(1f, 0.35f, 0.35f), 3f);
+            if (lost > 0) OnDamaged();
+        }
+
         public void GainBlock(int amount)
         {
             block += amount;
             Refresh();
+            GameAudio.Sfx.Play(GameAudio.Sfx.BlockGain);
             FloatingText.Spawn(transform.position + Vector3.up * 0.8f, $"+{amount} Block", new Color(0.5f, 0.75f, 1f));
         }
 
@@ -182,6 +214,7 @@ namespace Combat
         {
             strength += amount;
             Refresh();
+            GameAudio.Sfx.Play(GameAudio.Sfx.Buff);
             FloatingText.Spawn(transform.position + Vector3.up * 0.8f, $"+{amount} Strength", new Color(1f, 0.85f, 0.4f));
         }
 

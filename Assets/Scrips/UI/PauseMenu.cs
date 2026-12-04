@@ -36,6 +36,7 @@ namespace GameUI
 
         void Awake()
         {
+            BuildVolumeSliders();   // trước Skin để slider mới được tô theo theme
             DungeonTheme.Skin(transform);
             resumeButton.onClick.AddListener(Close);
             mainMenuButton.onClick.AddListener(ToMenu);
@@ -43,11 +44,36 @@ namespace GameUI
             page.SetActive(false);
         }
 
+        /// <summary>Nút dồn lên trên, 3 slider âm lượng bên dưới. Slider + nhãn mẫu lấy từ Settings của prefab MainMenu cho đồng bộ kiểu.</summary>
+        void BuildVolumeSliders()
+        {
+            var settings = Resources.Load<GameObject>("UI/MainMenu")?.transform.Find("Canvas/SettingsPage");
+            var label = settings?.Find("VolumeLabel")?.GetComponent<TMPro.TMP_Text>();
+            var slider = settings?.Find("VolumeSlider")?.GetComponent<Slider>();
+            if (label == null || slider == null)
+            {
+                Debug.LogWarning("PauseMenu: không tìm thấy slider mẫu trong prefab MainMenu, bỏ qua slider âm lượng");
+                return;
+            }
+            void SetY(Component c, float y)
+            {
+                var rt = (RectTransform)c.transform;
+                rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, y);
+            }
+            var title = page.transform.Find("Title");
+            if (title != null) SetY(title, 300f);
+            SetY(resumeButton, 170f);
+            SetY(mainMenuButton, 80f);
+            SetY(quitButton, -10f);
+            VolumeSliders.Build(page.transform, label, slider, -100f);
+        }
+
         void Update()
         {
             var kb = Keyboard.current;
             if (kb == null || !kb.escapeKey.wasPressedThisFrame) return;
             if (SceneManager.GetActiveScene().name == MenuScene) return;
+            if (ConceptPopup.IsOpen) return;   // bảng giải thích đang dừng game, Close() sẽ chạy tiếp mất
             if (IsOpen) Close(); else Open();
         }
 
@@ -65,7 +91,7 @@ namespace GameUI
             Time.timeScale = 1f;
         }
 
-        // Run vẫn giữ trong RunState; Continue vào lại RunState.ResumeScene
+        // Continue ở main menu đọc lại file lưu (vào lại phòng đang dở với cùng seed)
         void ToMenu()
         {
             Close();

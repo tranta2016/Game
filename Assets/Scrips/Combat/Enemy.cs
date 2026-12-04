@@ -4,7 +4,8 @@ using TMPro;
 
 namespace Combat
 {
-    public enum IntentType { Attack, Defend, Buff }
+    /// <summary>Scream: cả đội +Sanity · Curse: nhét lá Brine vào chồng bỏ bài · Weaken: đội bị Weak.</summary>
+    public enum IntentType { Attack, Defend, Buff, Scream, Curse, Weaken }
 
     /// <summary>Một hành động mà quái báo trước cho lượt sau.</summary>
     [System.Serializable]
@@ -17,6 +18,9 @@ namespace Combat
         public static Intent Attack(int dmg, int times = 1) => new Intent { type = IntentType.Attack, value = dmg, times = times };
         public static Intent Defend(int block) => new Intent { type = IntentType.Defend, value = block, times = 1 };
         public static Intent Buff(int str) => new Intent { type = IntentType.Buff, value = str, times = 1 };
+        public static Intent Scream(int sanity) => new Intent { type = IntentType.Scream, value = sanity, times = 1 };
+        public static Intent Curse(int cards) => new Intent { type = IntentType.Curse, value = cards, times = 1 };
+        public static Intent Weaken(int turns) => new Intent { type = IntentType.Weaken, value = turns, times = 1 };
     }
 
     /// <summary>Quái: chuỗi hành động lặp lại, hiển thị ý định. Cách tấn công do CombatManager xử lý.</summary>
@@ -26,48 +30,81 @@ namespace Combat
         public Intent current;
         public float weakMultiplier = 0.75f;
         public List<Intent> phase2;   // null = không có phase 2; dưới 50% máu thì đổi sang chuỗi này
+        /// <summary>Hero (theo Hero) mà đòn tấn công đang báo sẽ đánh, chọn cùng lúc với intent; −1 = không tấn công.
+        /// CombatManager có thể đổi (Guardian's Vow); Taunt ghi đè lúc đánh.</summary>
+        public int target = -1;
+        /// <summary>Siren's Lure: đòn luôn nhắm hero có Sanity cao nhất (CombatManager.ResolveTargets).</summary>
+        public bool lure;
         bool enraged;
         int index;
+        SpriteRenderer targetDot;
+        TextMeshPro targetText;
 
         SpriteRenderer intentBg;
         TextMeshPro intentText;
         bool intentIcons;                      // true: icon + số (sprite trong Resources/UI/Combat), false: khung chữ cũ
-        const float IntentIconSize = 0.62f;
+        const float IntentIconSize = 0.31f;
+        const float IntentW = 0.7f, IntentGap = 0.12f;
+        const float BlockReach = 0.63f;   // huy hiệu giáp chìa ra bên phải thanh máu (0.32 + nửa icon 0.31)
         SpriteRenderer targetRing;
 
-        public void Setup(string name, int hpMax, Color color, Sprite sprite, Vector2 size, List<Intent> intents)
+        /// <param name="hudWidth">Bề ngang tối đa cho cả cụm intent + thanh máu + giáp (≈ khoảng cách tới quái bên cạnh).</param>
+        public void Setup(string name, int hpMax, Color color, Sprite sprite, Vector2 size, List<Intent> intents,
+            float hudWidth = float.MaxValue, float breathe = 0.05f)
         {
-            Build(name, hpMax, color, sprite, size, hudOnTop: true);
+            float maxBar = Mathf.Max(1f, hudWidth - IntentW - IntentGap - BlockReach);
+            Build(name, hpMax, color, sprite, size, hudOnTop: true, maxBarWidth: maxBar, breathe: breathe);
             pattern = intents;
 
             // Ô intent nằm bên trái thanh máu, trên đầu quái
-            const float intentW = 1.4f;
-            Vector3 intentPos = new Vector3(-BarWidth / 2f - intentW / 2f - 0.12f, BarY, 0);
+            const float intentW = IntentW;
+            Vector3 intentPos = new Vector3(-BarWidth / 2f - intentW / 2f - IntentGap, BarY, 0);
             intentIcons = CombatArt.Get("intent_attack") != null;
             if (intentIcons)
             {
                 // Icon bên trái, số bên phải
-                var iconPos = intentPos + Vector3.left * 0.35f;
+                var iconPos = intentPos + Vector3.left * 0.18f;
                 intentBg = ShapeFactory.MakeSprite(transform, "IntentIcon", CombatArt.Get("intent_attack"), Color.white,
                     CombatArt.Fit(CombatArt.Get("intent_attack"), Vector2.one * IntentIconSize), iconPos, 14);
-                intentText = ShapeFactory.MakeText(transform, "Intent", "", 3f, Color.white,
-                    intentPos + Vector3.right * 0.3f, 15, new Vector2(0.9f, 0.5f), FontStyles.Bold);
+                intentText = ShapeFactory.MakeText(transform, "Intent", "", 1.5f, Color.white,
+                    intentPos + Vector3.right * 0.15f, 15, new Vector2(0.45f, 0.25f), FontStyles.Bold);
                 intentText.outlineWidth = 0.25f;
                 intentText.outlineColor = Color.black;
             }
             else
             {
                 intentBg = ShapeFactory.MakeSprite(transform, "IntentBg", ShapeFactory.Plate, Color.white,
-                    new Vector2(intentW, 0.5f), intentPos, 14);
-                intentText = ShapeFactory.MakeText(transform, "Intent", "", 2.3f, Color.white,
-                    intentPos, 15, new Vector2(intentW, 0.45f), FontStyles.Bold);
+                    new Vector2(intentW, 0.25f), intentPos, 14);
+                intentText = ShapeFactory.MakeText(transform, "Intent", "", 1.15f, Color.white,
+                    intentPos, 15, new Vector2(intentW, 0.23f), FontStyles.Bold);
             }
 
             targetRing = ShapeFactory.MakeSprite(transform, "TargetRing", ShapeFactory.Circle, new Color(1f, 0.9f, 0.3f, 0.35f),
                 size * 1.35f, Vector3.zero, 9);
             targetRing.enabled = false;
 
+            // Chấm màu + chữ cái của hero bị nhắm, ngay dưới ô intent
+            var dotPos = intentPos + Vector3.down * 0.3f;
+            targetDot = ShapeFactory.MakeSprite(transform, "TargetDot", ShapeFactory.Circle, Color.white,
+                Vector2.one * 0.26f, dotPos, 14);
+            targetText = ShapeFactory.MakeText(transform, "TargetLetter", "", 1.4f, Color.white,
+                dotPos, 15, new Vector2(0.26f, 0.26f), FontStyles.Bold);
+            targetText.outlineWidth = 0.25f;
+            targetText.outlineColor = Color.black;
+
             RollIntent();
+        }
+
+        /// <summary>Hiện hero sẽ bị đánh (h &lt; 0: ẩn).</summary>
+        public void ShowTarget(int h)
+        {
+            if (targetDot == null) return;
+            bool on = h >= 0 && !IsDead;
+            targetDot.enabled = on;
+            targetText.enabled = on;
+            if (!on) return;
+            targetDot.color = HeroInfo.Color((Hero)h);
+            targetText.text = HeroInfo.Name((Hero)h).Substring(0, 1);
         }
 
         /// <summary>Sát thương mỗi đòn của intent tấn công hiện tại (có tính Strength và Weak).</summary>
@@ -100,6 +137,7 @@ namespace Combat
             if (pattern.Count == 0) return;
             current = pattern[index % pattern.Count];
             index++;
+            target = current.type == IntentType.Attack ? RunMap.GameRng.Range(0, HeroInfo.Count) : -1;
             RefreshIntent();
         }
 
@@ -125,8 +163,19 @@ namespace Combat
                     intentText.text = "BUFF";
                     intentBg.color = new Color(0.8f, 0.6f, 0.15f);
                     break;
+                default:
+                    intentText.text = DebuffLabel();
+                    intentBg.color = new Color(0.55f, 0.25f, 0.7f);
+                    break;
             }
         }
+
+        string DebuffLabel() => current.type switch
+        {
+            IntentType.Scream => $"+{current.value} SAN",
+            IntentType.Curse => $"+{current.value} Brine",
+            _ => $"Weak {current.value}",
+        };
 
         void RefreshIntentIcon()
         {
@@ -144,10 +193,15 @@ namespace Combat
                     intentText.text = current.value.ToString();
                     intentText.color = new Color(0.75f, 0.88f, 1f);
                     break;
-                default: // Buff
+                case IntentType.Buff:
                     icon = "intent_buff";
                     intentText.text = $"+{current.value}";
                     intentText.color = new Color(1f, 0.9f, 0.55f);
+                    break;
+                default: // Scream / Curse / Weaken
+                    icon = "intent_debuff";
+                    intentText.text = DebuffLabel();
+                    intentText.color = new Color(0.9f, 0.7f, 1f);
                     break;
             }
             intentBg.color = Color.white;
@@ -158,6 +212,20 @@ namespace Combat
         {
             intentBg.enabled = false;
             intentText.enabled = false;
+            ShowTarget(-1);
+        }
+
+        public void ApplyVulnerable(int turns)
+        {
+            vulnerable += turns;
+            Refresh();
+            FloatingText.Spawn(transform.position + Vector3.up * 1.2f, $"Vulnerable {turns}", new Color(1f, 0.62f, 0.4f), 3.5f);
+        }
+
+        public void ApplyBleed(int amount)
+        {
+            bleed += amount;
+            Refresh();
         }
 
         public void ApplyWeak(int turns)
@@ -168,10 +236,11 @@ namespace Combat
             FloatingText.Spawn(transform.position + Vector3.up * 1.2f, $"Weak {turns}", new Color(0.6f, 0.85f, 1f), 3.5f);
         }
 
-        /// <summary>Gọi sau khi quái hành động xong: giảm thời gian Weak.</summary>
+        /// <summary>Gọi sau khi quái hành động xong: giảm thời gian Weak và Vulnerable.</summary>
         public void TickWeak()
         {
             if (weak > 0) weak--;
+            if (vulnerable > 0) vulnerable--;
             Refresh();
         }
     }

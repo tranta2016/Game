@@ -104,11 +104,21 @@ namespace Combat
             rig.SetParent(body.parent, false);
             rig.localPosition = new Vector3(0, footY, 0);
             body.SetParent(rig, true);
+            if (amount <= 0f) return rig; // không thở, nhưng vẫn cần rig cho hiệu ứng chết
             float dur = Random.Range(0.9f, 1.2f);
             rig.DOScale(new Vector3(1f - amount * 0.5f, 1f + amount, 1f), dur)
                 .SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetDelay(Random.value * dur)
                 .SetLink(rig.gameObject);
             return rig;
+        }
+
+        /// <summary>Lắc lư nghiêng qua lại quanh chân (rig neo ở chân), như đang nổi trên sóng.</summary>
+        public static void Sway(Transform rig, float degrees, float period = 2.5f)
+        {
+            rig.localRotation = Quaternion.Euler(0, 0, -degrees);
+            rig.DOLocalRotate(new Vector3(0, 0, degrees), period / 2f)
+                .SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetDelay(Random.value * period)
+                .SetLink(rig.gameObject);
         }
 
         /// <summary>Lùi lấy đà → lao tới. Trả về đúng lúc chạm mục tiêu, phần dội về chạy tiếp ở nền.</summary>
@@ -161,6 +171,35 @@ namespace Combat
         {
             Ring(at, color);
             Shake(0.25f);
+        }
+
+        static Material silhouette;   // vẽ sprite thành một mảng màu đặc (bóng sáng)
+
+        /// <summary>Hồi phục khỏi INSANE: thân hình lóe sáng trắng-vàng 2 nhịp rồi tắt dần, kèm nhún người.</summary>
+        public static void Recover(SpriteRenderer body)
+        {
+            if (body == null) return;
+            if (silhouette == null)
+            {
+                var shader = Shader.Find("GUI/Text Shader");
+                if (shader != null) silhouette = new Material(shader);
+            }
+            var glow = new GameObject("FxRecover").AddComponent<SpriteRenderer>();
+            glow.transform.SetParent(body.transform, false);
+            glow.sprite = body.sprite;
+            glow.flipX = body.flipX;
+            glow.sortingLayerID = body.sortingLayerID;
+            glow.sortingOrder = body.sortingOrder + 1;
+            if (silhouette != null) glow.material = silhouette; // không có shader thì chỉ là hình sáng mờ phủ lên
+            glow.color = new Color(1f, 0.95f, 0.7f, 0f);
+
+            DOTween.Sequence().SetLink(glow.gameObject)
+                .Append(glow.DOFade(0.95f, 0.08f))
+                .Append(glow.DOFade(0.25f, 0.12f))
+                .Append(glow.DOFade(0.95f, 0.08f))
+                .Append(glow.DOFade(0f, 0.6f).SetEase(Ease.InQuad))
+                .OnComplete(() => Object.Destroy(glow.gameObject));
+            Cast(body.transform);
         }
 
         /// <summary>Rung màn hình (camera trả về đúng chỗ cũ khi xong).</summary>

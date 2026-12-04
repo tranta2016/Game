@@ -87,7 +87,20 @@ namespace GameUI
             heroName.color = HeroInfo.Color(h);
             heroRole.text = HeroInfo.Role(h);
             for (int s = 0; s < slots.Length; s++) slots[s].Show(gear[(EquipSlot)s], (EquipSlot)s);
-            totalText.text = $"+{gear.Damage} Damage   +{gear.Block} Block   +{gear.Hp} Max HP   {gear.SanityResist * 100f:0}% Sanity Resist";
+            var sb = new System.Text.StringBuilder(
+                $"+{gear.Damage} Damage   +{gear.Block} Block   +{gear.Hp} Max HP   {gear.SanityResist * 100f:0}% Sanity Resist");
+            // Set đếm trên cả đội: hiện mọi set đang có ít nhất 1 món, thưởng đã kích hoạt thì sáng màu
+            foreach (var set in EquipmentSets.All)
+            {
+                int n = RunState.SetCount(set);
+                if (n == 0) continue;
+                sb.Append($"\n<color=#7FD0FF>{set} {n}/3 (party)</color>");
+                for (int p = 2; p <= 3; p++)
+                    sb.Append(n >= p ? $"  <color=#FFD24A>{p}: {EquipmentSets.Bonus(set, p)}</color>"
+                                     : $"  <color=#777777>{p}: {EquipmentSets.Bonus(set, p)}</color>");
+            }
+            totalText.text = sb.ToString();
+            GearSlotView.FitText(totalText);
         }
     }
 }

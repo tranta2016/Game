@@ -24,6 +24,7 @@ namespace GameUI
         public void OnPointerDown(PointerEventData _)
         {
             if (!Active) return;
+            GameAudio.Sfx.Play(GameAudio.Sfx.Click);
             transform.DOKill(true);
             transform.DOPunchScale(Vector3.one * -0.06f, 0.18f, 6, 0.5f).SetUpdate(true);
         }

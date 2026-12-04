@@ -24,6 +24,7 @@ namespace GameArt
         [Header("Nền")]
         public Sprite mapBackground;
         public Sprite combatBackground;
+        public Sprite menuBackground;
 
         [Header("Chân dung nhân vật (Equipment, chọn người mặc)")]
         public List<Entry> portraits = new List<Entry>();
@@ -34,7 +35,10 @@ namespace GameArt
         [Header("Hình minh hoạ lá bài (theo tên lá)")]
         public List<Entry> cards = new List<Entry>();
 
-        [Header("Icon trang bị (theo tên món)")]
+        [Header("Icon trang bị theo slot (Weapon/Chest/Legs): dùng khi món chưa có ảnh riêng")]
+        public List<Entry> equipmentSlots = new List<Entry>();
+
+        [Header("Icon trang bị (theo tên món, để trống = dùng icon slot)")]
         public List<Entry> equipment = new List<Entry>();
 
         static ArtLibrary instance;
@@ -42,10 +46,16 @@ namespace GameArt
 
         public static Sprite MapBackground => I != null ? I.mapBackground : null;
         public static Sprite CombatBackground => I != null ? I.combatBackground : null;
+        public static Sprite MenuBackground => I != null ? I.menuBackground : null;
         public static Sprite Portrait(Hero h) => Find(I?.portraits, h.ToString());
         public static Sprite Node(NodeType t) => Find(I?.nodes, t.ToString());
-        public static Sprite Card(CardData c) => Find(I?.cards, c.title);
-        public static Sprite Equipment(EquipmentData e) => Find(I?.equipment, e.name);
+        public static Sprite Card(CardData c) => Find(I?.cards, c.ArtKey);
+        public static Sprite Equipment(EquipmentData e)
+        {
+            var own = Find(I?.equipment, e.name);
+            return own != null ? own : EquipmentSlot(e.slot); // không dùng ?? : Unity object "null giả" lọt qua
+        }
+        public static Sprite EquipmentSlot(EquipSlot s) => Find(I?.equipmentSlots, s.ToString());
 
         static Sprite Find(List<Entry> list, string key)
         {
@@ -59,12 +69,15 @@ namespace GameArt
             Sync(portraits, Enum.GetNames(typeof(Hero)));
             Sync(nodes, Enum.GetNames(typeof(NodeType)));
             var cardKeys = new List<string>();
+            foreach (var c in CardLibrary.TeamDeck()) if (!cardKeys.Contains(c.title)) cardKeys.Add(c.title); // lá khởi đầu (+ biến thể dùng chung ảnh)
             foreach (var make in CardLibrary.RewardPool) cardKeys.Add(make().title);
             cardKeys.Add("Dread");
+            cardKeys.Add("Brine");
             Sync(cards, cardKeys);
             var gearKeys = new List<string>();
             foreach (var e in EquipmentLibrary.All) gearKeys.Add(e.name);
             Sync(equipment, gearKeys);
+            Sync(equipmentSlots, Enum.GetNames(typeof(EquipSlot)));
         }
 
         /// <summary>Danh sách = đúng các key hiện có trong code, giữ lại sprite đã gắn.</summary>

@@ -12,8 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 06b936293ce1d62409536b8aecc06ef5, type: 3}
   m_Name: ArtLibrary
   m_EditorClassIdentifier: Assembly-CSharp::GameArt.ArtLibrary
-  mapBackground: {fileID: 0}
+  mapBackground: {fileID: 21300000, guid: 92d0f273414142dd8caaf55397828f00, type: 3}
   combatBackground: {fileID: 21300000, guid: 0373d07c407d401ea85f57661a6943ec, type: 3}
+  menuBackground: {fileID: 21300000, guid: 0c8498700071418d824d4b84844582f2, type: 3}
   portraits:
   - key: Kael
     sprite: {fileID: 21300000, guid: 021745de6eb04a2d9eb5ae557be013c9, type: 3}
@@ -23,64 +24,179 @@ MonoBehaviour:
     sprite: {fileID: 21300000, guid: 4a5e87c7321248bc96b761a990bbe758, type: 3}
   nodes:
   - key: Combat
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 51f8f5c138ac48cfa6fbc88b553d0e5b, type: 3}
   - key: Elite
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 862d7a0f048940dd896097de28bf61f1, type: 3}
   - key: Rest
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 48f993a5b4be4558bc15e69b5d07569b, type: 3}
   - key: Shop
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: a0550d6aa0ab43fe94204d5e498d4450, type: 3}
   - key: Event
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: ffe04b57b9774d98a2ccec89a682f6e8, type: 3}
   - key: Treasure
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 225d59d332494268b05927e9622c904a, type: 3}
   - key: Boss
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: f75d7ad9df854d4d9bfcf7f94cd0d747, type: 3}
   cards:
   - key: Slash
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: e9d912670d60413c88a53b2ace67a846, type: 3}
   - key: Heavy Blow
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: f5d40ebf770f4b14861465a032af3aa3, type: 3}
   - key: Double Cut
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 166986593919449ba02c3a663d92c882, type: 3}
   - key: Battle Cry
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: cac5f724a2ae47708b6c1cd4016e752d, type: 3}
   - key: Guard
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 85580ada1a8145f5a1d36162baab9028, type: 3}
   - key: Shield Bash
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 4c30705028874fe88cc31668e788bedc, type: 3}
   - key: Sweep
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 4b661075761846529ef58ef102eedd7a, type: 3}
   - key: Fortify
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: ce360ad2539d4704b6c2b4144f96e618, type: 3}
   - key: Spark
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 63c7f862d32c428c8d256939c7df0eee, type: 3}
   - key: Quick Study
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: f03958c5bba1470181389b83d2a10834, type: 3}
   - key: Focus Mind
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: afe3500c36604b1b8873de5200d64d09, type: 3}
   - key: Mana Surge
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 7b3c37905a5642d1bd2837d9b645115b, type: 3}
   - key: Mend
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: cc7c0ed08af748f19fa4b990c5c99c82, type: 3}
   - key: Dread
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: f6e9ecb603ae446ebc37b3e4c1517d52, type: 3}
+  - key: Lunge
+    sprite: {fileID: 21300000, guid: 5fa6028fc30a4f0ebb91e74130fbc31f, type: 3}
+  - key: Flurry Step
+    sprite: {fileID: 21300000, guid: 0d9e2d2a8fd64fd0ab76c42b5b07f47b, type: 3}
+  - key: Open Wounds
+    sprite: {fileID: 21300000, guid: 41a3a45036ed4810981508cabfc5a66c, type: 3}
+  - key: Parry
+    sprite: {fileID: 21300000, guid: 94448f73449e4e268e02ac7a7f993cfc, type: 3}
+  - key: Expose
+    sprite: {fileID: 21300000, guid: c7572b3049874b2e8b68c7248d0cd8d6, type: 3}
+  - key: Blade Dance
+    sprite: {fileID: 21300000, guid: e4823a221c3745ce9592af9a84a3b4d2, type: 3}
+  - key: Hemorrhage
+    sprite: {fileID: 21300000, guid: 246feddc66cf4244b4422d98b5039b9d, type: 3}
+  - key: Sword Saint
+    sprite: {fileID: 21300000, guid: d2f9557a2ec649f9b805adb06cfcd46b, type: 3}
+  - key: Spiked Guard
+    sprite: {fileID: 21300000, guid: 2f2af29046854f1e903a68b17904944d, type: 3}
+  - key: Hold the Line
+    sprite: {fileID: 21300000, guid: 08b12828939442b0b42a6dda151d69e2, type: 3}
+  - key: Pin Down
+    sprite: {fileID: 21300000, guid: 8a09feb890fe459ebe2fa49f5de189e0, type: 3}
+  - key: Shoulder Check
+    sprite: {fileID: 21300000, guid: 085fc8d076794c368d2c420352988b6f, type: 3}
+  - key: Bristle
+    sprite: {fileID: 21300000, guid: 679824bfeb934ed899ef1d45b3cd26fa, type: 3}
+  - key: Shield Crash
+    sprite: {fileID: 21300000, guid: 2c4bceec52cc45eb81f3d9143414f0df, type: 3}
+  - key: Taunt
+    sprite: {fileID: 21300000, guid: 6d779086dc0b470aba9e0f55637c1c13, type: 3}
+  - key: Iron Skin
+    sprite: {fileID: 21300000, guid: ba9feff7c45d4cdb993ca7021c229bb5, type: 3}
+  - key: Retribution
+    sprite: {fileID: 21300000, guid: 46e07697e0f04551aa31f6dada90ef45, type: 3}
+  - key: Hush
+    sprite: {fileID: 21300000, guid: 8ac402b5ed70474baa3665b0c5ff90f4, type: 3}
+  - key: Arcane Lance
+    sprite: {fileID: 21300000, guid: 66677588259d460ea7e54fb459512e12, type: 3}
+  - key: Insight
+    sprite: {fileID: 21300000, guid: 5fea48f8f40141a6b1ad381e7860704a, type: 3}
+  - key: Frost Bolt
+    sprite: {fileID: 21300000, guid: a980b3a7be604129a2e19f6a46e0aca0, type: 3}
+  - key: Arcane Storm
+    sprite: {fileID: 21300000, guid: e9a17abc67ff42ed890ef6101ddfca13, type: 3}
+  - key: Clear Mind
+    sprite: {fileID: 21300000, guid: 244e04ac85564827a03be36821b51bd6, type: 3}
+  - key: Overcharge
+    sprite: {fileID: 21300000, guid: 54196d7f5f534ffab8f1c97a2bc5bced, type: 3}
+  - key: Sanctuary Sigil
+    sprite: {fileID: 21300000, guid: 9a8bb90a198b4b3f9adfd11b9190830d, type: 3}
+  - key: Mind over Matter
+    sprite: {fileID: 21300000, guid: 906fa3f3d029417983a1964e781e4398, type: 3}
+  - key: Team Strike
+    sprite: {fileID: 21300000, guid: bc5c4f335db84056b4828e9b137f4354, type: 3}
+  - key: Smoke Bomb
+    sprite: {fileID: 21300000, guid: 8c2894d9e4264a878b386bac32eee3c8, type: 3}
+  - key: Adrenaline
+    sprite: {fileID: 21300000, guid: 3c17b18f63c241baafd79e431971ca4d, type: 3}
+  - key: Second Breath
+    sprite: {fileID: 21300000, guid: 4f049e4b528841e6b206e9c49f7b2020, type: 3}
+  - key: Lantern
+    sprite: {fileID: 21300000, guid: 82794d39791b47b9bd89811881859c93, type: 3}
+  - key: Brace
+    sprite: {fileID: 21300000, guid: a3435fd93df04a62a24cd4cdd0e2e5db, type: 3}
+  - key: Brine
+    sprite: {fileID: 21300000, guid: 76288ccb6221408ca59f84226a984c04, type: 3}
+  equipmentSlots:
+  - key: Weapon
+    sprite: {fileID: 21300000, guid: a8e58b6623bf49f8a0c78db38f37ad12, type: 3}
+  - key: Chest
+    sprite: {fileID: 21300000, guid: f52da4a3fa834c889122e1c8f06a2b61, type: 3}
+  - key: Legs
+    sprite: {fileID: 21300000, guid: e0e8c253d44248bbb8c62c2165965006, type: 3}
   equipment:
   - key: Iron Blade
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 97475f3e190c441bad25516bb83351db, type: 3}
   - key: Steel Saber
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: a6543645b8f145978535d69a7e0574f5, type: 3}
   - key: Runed Edge
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 321ba895c78c46939302d41bad97ec61, type: 3}
   - key: Leather Vest
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 3cd19da0ce5543cda39a5523fe7d1c6a, type: 3}
   - key: Chain Mail
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 855dec32c67c4dd19603e814bee42383, type: 3}
   - key: Warded Plate
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 81f529cff07c47fdab34b5d1a6c001e3, type: 3}
   - key: Leather Pants
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 8fdedcd91a234824ad8cd360cbc31e4f, type: 3}
   - key: Chain Greaves
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 3e2cb580c6a7439682d890eaf2cf47a8, type: 3}
   - key: Warded Legs
-    sprite: {fileID: 0}
+    sprite: {fileID: 21300000, guid: 3323f57591434fabaae4d9444736a0f0, type: 3}
+  - key: Watch Pike
+    sprite: {fileID: 21300000, guid: ab8afd3ac0914d9f9bbb5ddacb425bd8, type: 3}
+  - key: Watch Coat
+    sprite: {fileID: 21300000, guid: 1f9b72da75ae4c0698a992c9949db689, type: 3}
+  - key: Watch Boots
+    sprite: {fileID: 21300000, guid: 5e50b4b009a3475d99293bb8d55e790d, type: 3}
+  - key: Dancer's Blade
+    sprite: {fileID: 21300000, guid: 67a4391b807845938a6fa9d845485e15, type: 3}
+  - key: Dancer's Vest
+    sprite: {fileID: 21300000, guid: ef78dabaeee74e83a8fa20baccff323a, type: 3}
+  - key: Dancer's Sash
+    sprite: {fileID: 21300000, guid: d55de702bb3941808d8d83ff84f1bc3a, type: 3}
+  - key: Keeper's Rod
+    sprite: {fileID: 21300000, guid: e798b6f727754e018436ad6095b96c7b, type: 3}
+  - key: Keeper's Shawl
+    sprite: {fileID: 21300000, guid: e6913122ba7a4d2c94df59d36e1b8772, type: 3}
+  - key: Keeper's Sandals
+    sprite: {fileID: 21300000, guid: 916762ac24ff4451a63c258bc013943e, type: 3}
+  - key: Duelist's Sabre
+    sprite: {fileID: 21300000, guid: c9a520f32e0640d48ebcd2d6e4759d5e, type: 3}
+  - key: Berserker Greaves
+    sprite: {fileID: 21300000, guid: 7ad7372822f046869b53d9c10926263a, type: 3}
+  - key: Tower Shield
+    sprite: {fileID: 21300000, guid: 643adce1ce524a019245c29a9686ac56, type: 3}
+  - key: Warden's Plate
+    sprite: {fileID: 21300000, guid: 0e215e4abfef4ec5a7795f2701b1d559, type: 3}
+  - key: Moonlit Staff
+    sprite: {fileID: 21300000, guid: 7a17f7edc7714b40a04aaafbc8333f31, type: 3}
+  - key: Sage's Robe
+    sprite: {fileID: 21300000, guid: 06a78e3b18d5486aa46fdb18e6a28c20, type: 3}
+  - key: Commander's Blade
+    sprite: {fileID: 21300000, guid: 0f31fc2d018544fbbbcfb64edd4372f9, type: 3}
+  - key: Guardian's Vow
+    sprite: {fileID: 21300000, guid: 349e9eefbb404e9a9c869f5d83c1224a, type: 3}
+  - key: Avenger's Greaves
+    sprite: {fileID: 21300000, guid: 854d64962e59432c83b4dcf6f1fef0ed, type: 3}
+  - key: Executioner's Axe
+    sprite: {fileID: 21300000, guid: f6b6145ef48d49a38acef90c4c4f855b, type: 3}
+  - key: Champion's Plate
+    sprite: {fileID: 21300000, guid: aa8f9cf256664cc1b53ce79188789f2c, type: 3}
+  - key: Hourglass Greaves
+    sprite: {fileID: 21300000, guid: 3af7a7a4a8754cbea521ef67a6ae03f6, type: 3}

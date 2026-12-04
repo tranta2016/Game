@@ -46,6 +46,31 @@ namespace Combat
                 : ShapeFactory.MakeSprite(parent, objName, fallback, fallbackColor, box, pos, order);
         }
 
+        /// <summary>Thay tấm Plate (Sliced, đã có size) bằng ảnh 9-slice cùng tên, giữ nguyên size. Thiếu ảnh thì giữ Plate.</summary>
+        public static void Reskin(SpriteRenderer sr, string name)
+        {
+            var s = Get(name);
+            if (s == null) return;
+            sr.sprite = s;
+            sr.color = Color.white;
+        }
+
+        /// <summary>Khung 9-slice có lòng trống đúng bằng inner (viền ảnh = mép lòng khung). Thiếu ảnh thì không vẽ.</summary>
+        public static void Frame(Transform parent, string name, Vector2 inner, Vector3 pos, int order)
+        {
+            var s = Get(name);
+            if (s == null) return;
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = s;
+            sr.sortingOrder = order;
+            sr.drawMode = SpriteDrawMode.Sliced;
+            Vector4 b = s.border / s.pixelsPerUnit;   // x trái, y dưới, z phải, w trên
+            sr.size = inner + new Vector2(b.x + b.z, b.y + b.w);
+        }
+
         /// <summary>Đổi sprite của renderer có sẵn mà vẫn giữ nó vừa trong box.</summary>
         public static void Swap(SpriteRenderer sr, Sprite s, Vector2 box)
         {
