@@ -68,6 +68,8 @@ MonoBehaviour:
     sprite: {fileID: 21300000, guid: f6e9ecb603ae446ebc37b3e4c1517d52, type: 3}
   - key: Lunge
     sprite: {fileID: 21300000, guid: 5fa6028fc30a4f0ebb91e74130fbc31f, type: 3}
+  - key: Gash
+    sprite: {fileID: 21300000, guid: 6caed115a9fe4e57820150331ce1683c, type: 3}
   - key: Flurry Step
     sprite: {fileID: 21300000, guid: 0d9e2d2a8fd64fd0ab76c42b5b07f47b, type: 3}
   - key: Open Wounds
