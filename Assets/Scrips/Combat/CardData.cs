@@ -440,10 +440,10 @@ namespace Combat
         {
             // Kael: Combo / Strength / Bleed
             () => K(C, new CardData { title = "Lunge", cost = 1, type = Atk, target = One, damage = 7, vulnerable = 1 }),
-            () => K(C, new CardData { title = "Gash", cost = 1, type = Atk, target = One, damage = 5, bleed = 3 }),
+            () => K(C, new CardData { title = "Gash", cost = 1, type = Atk, target = One, damage = 5, bleed = 4 }),
             () => K(C, new CardData { title = "Flurry Step", cost = 0, type = Atk, target = One, damage = 2, hits = 2 }),
             () => K(C, new CardData { title = "Parry", cost = 1, type = Skl, target = NoT, block = 6, addCombo = 1 }),
-            () => K(U, new CardData { title = "Open Wounds", cost = 1, type = Atk, target = One, damage = 2, hits = 2, bleed = 2 }),
+            () => K(U, new CardData { title = "Open Wounds", cost = 1, type = Atk, target = One, damage = 2, hits = 2, bleed = 3 }),
             () => K(U, new CardData { title = "Blade Dance", cost = 2, type = Atk, target = One, damage = 4, hits = 2, perComboHits = 1, maxHits = 6 }),
             () => K(U, new CardData { title = "Expose", cost = 1, type = Skl, target = One, vulnerable = 2, draw = 1 }),
             () => K(R, new CardData { title = "Hemorrhage", cost = 1, type = Skl, target = One, doubleBleed = true }),
@@ -548,28 +548,47 @@ namespace Combat
     /// <summary>Giải thích keyword cho tooltip khi rê chuột lên lá bài (trong trận và ở Shop/Rương/Rest).</summary>
     public static class Glossary
     {
+        /// <summary>Giải thích từ khoá, dùng chung cho tooltip lá bài và tooltip trạng thái (quái, đội).</summary>
+        public static readonly Dictionary<string, string> Keyword = new Dictionary<string, string>
+        {
+            ["Divine"] = "A rare, stronger Epiphany form.",
+            ["Neutral"] = "Belongs to no hero: never turns into Dread, gets no gear bonus.",
+            ["Exhaust"] = "Removed from this fight once played.",
+            ["Vulnerable"] = "Takes 50% more damage from attacks. Wears off after it acts.",
+            ["Bleed"] = "Loses HP equal to Bleed when it acts, then Bleed drops by 1.",
+            ["Thorns"] = "Enemies that hit a hero take this much damage per hit. Resets at your next turn.",
+            ["Ward"] = "Absorbs Sanity the heroes would gain. Resets at your next turn.",
+            ["Taunt"] = "Every enemy attack this turn targets Brann.",
+            ["Retain"] = "Stays in hand at end of turn.",
+            ["Combo"] = "Attack cards the team has played this turn.",
+            ["Block"] = "Absorbs damage until your next turn. Blocked damage adds no Sanity.",
+            ["Strength"] = "Adds damage to every hit from all heroes for the rest of the fight.",
+            ["Weak"] = "Weakened enemies deal 25% less damage. Wears off after they act.",
+            ["Sanity"] = "Rises when a hero is hit. At 100 the hero goes INSANE and their cards become Dread.",
+            ["Dread"] = "Play it to calm its owner. At 0 Sanity they recover with a free Ultimate. Holding it at end of turn costs HP.",
+            ["Power"] = "Can be played once per fight.",
+        };
+
         public static List<string> For(CardData c)
         {
             var l = new List<string>();
-            void Add(bool on, string key, string text) { if (on) l.Add($"<b>{key}</b>: {text}"); }
-            Add(c.divine, "Divine", "A rare, stronger Epiphany form.");
-            Add(c.neutral && !c.exhaust, "Neutral", "Belongs to no hero: never turns into Dread, gets no gear bonus.");
-            Add(c.exhaust, "Exhaust", "Removed from this fight once played.");
-            Add(c.vulnerable > 0, "Vulnerable", "Takes 50% more damage from attacks. Wears off after it acts.");
-            Add(c.bleed > 0 || c.doubleBleed, "Bleed", "Loses HP equal to Bleed when it acts, then Bleed drops by 1.");
-            Add(c.thorns > 0, "Thorns", "Enemies that hit a hero take this much damage per hit. Resets at your next turn.");
-            Add(c.ward > 0 || c.wardPerTurn > 0, "Ward", "Absorbs Sanity the heroes would gain. Resets at your next turn.");
-            Add(c.taunt, "Taunt", "Every enemy attack this turn targets Brann.");
-            Add(c.retain, "Retain", "Stays in hand at end of turn.");
-            Add(c.comboMin > 0 || c.perComboDamage > 0 || c.perComboHits > 0 || c.addCombo > 0,
-                "Combo", "Attack cards the team has played this turn.");
-            Add(c.block > 0 || c.blockDamage, "Block", "Absorbs damage until your next turn. Blocked damage adds no Sanity.");
-            Add(c.strength > 0, "Strength", "Adds damage to every hit from all heroes for the rest of the fight.");
-            Add(c.weak > 0, "Weak", "Weakened enemies deal 25% less damage. Wears off after they act.");
-            Add(c.sanityAll > 0 || c.sanityTop > 0 || c.sanitySelf > 0 || c.isDebuff,
-                "Sanity", "Rises when a hero is hit. At 100 the hero goes INSANE and their cards become Dread.");
-            Add(c.isDebuff, "Dread", "Play it to calm its owner. At 0 Sanity they recover with a free Ultimate. Holding it at end of turn costs HP.");
-            Add(c.type == CardType.Power && !c.isDebuff, "Power", "Can be played once per fight.");
+            void Add(bool on, string key) { if (on) l.Add($"<b>{key}</b>: {Keyword[key]}"); }
+            Add(c.divine, "Divine");
+            Add(c.neutral && !c.exhaust, "Neutral");
+            Add(c.exhaust, "Exhaust");
+            Add(c.vulnerable > 0, "Vulnerable");
+            Add(c.bleed > 0 || c.doubleBleed, "Bleed");
+            Add(c.thorns > 0, "Thorns");
+            Add(c.ward > 0 || c.wardPerTurn > 0, "Ward");
+            Add(c.taunt, "Taunt");
+            Add(c.retain, "Retain");
+            Add(c.comboMin > 0 || c.perComboDamage > 0 || c.perComboHits > 0 || c.addCombo > 0, "Combo");
+            Add(c.block > 0 || c.blockDamage, "Block");
+            Add(c.strength > 0, "Strength");
+            Add(c.weak > 0, "Weak");
+            Add(c.sanityAll > 0 || c.sanityTop > 0 || c.sanitySelf > 0 || c.isDebuff, "Sanity");
+            Add(c.isDebuff, "Dread");
+            Add(c.type == CardType.Power && !c.isDebuff, "Power");
             return l;
         }
     }

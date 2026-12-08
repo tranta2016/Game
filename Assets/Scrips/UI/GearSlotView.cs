@@ -16,6 +16,7 @@ namespace GameUI
         public TMP_Text statsText;
         public TMP_Text priceText;   // để trống nếu không cần
         public Button button;        // để trống nếu không bấm được
+        public bool fixedLayout;     // true: giữ vị trí như trong prefab (màn Equipment có ô icon riêng), chỉ tự co chữ
 
         // Viền khung: Inner nhỏ hơn ô 5px mỗi bên, thanh đồng của skin ~17px (DungeonTheme.GearFrameScale) + lề
         public const float PadX = 32f, PadY = 26f;
@@ -60,6 +61,11 @@ namespace GameUI
         {
             if (laidOut) return;
             laidOut = true;
+            if (fixedLayout)
+            {
+                foreach (var t in new[] { slotText, nameText, statsText }) if (t) FitText(t);
+                return;
+            }
             Vector2 size = ((RectTransform)transform).sizeDelta;
             float h = size.y - 2 * PadY, left = -size.x / 2 + PadX, right = size.x / 2 - PadX;
             if (icon) Place(icon, new Vector2(left + h / 2, 0), Vector2.one * (h - 12f));

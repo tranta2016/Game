@@ -22,16 +22,16 @@ public class NewMechanicsPlayTests : CombatTestBase
     [UnityTest]
     public IEnumerator Bleed_TicksWhenEnemyActs_ThenDrops()
     {
-        yield return StartFight(Reward("Gash"));    // 5 dmg + 3 Bleed
+        yield return StartFight(Reward("Gash"));    // 5 dmg + 4 Bleed
         var foe = Foe;
         yield return Play("Gash", foe);
-        Assert.AreEqual(3, foe.bleed);
+        Assert.AreEqual(4, foe.bleed);
         Assert.AreEqual(999 - 5, foe.hp);
         cm.EndPlayerTurn();
         yield return null;
         yield return WaitIdle();
-        Assert.AreEqual(999 - 5 - 3, foe.hp);
-        Assert.AreEqual(2, foe.bleed);
+        Assert.AreEqual(999 - 5 - 4, foe.hp);
+        Assert.AreEqual(3, foe.bleed);
     }
 
     [UnityTest]

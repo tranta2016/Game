@@ -32,6 +32,7 @@ namespace Combat
         Transform statusRow;
         readonly List<SpriteRenderer> statusIcons = new List<SpriteRenderer>();
         readonly List<TextMeshPro> statusNums = new List<TextMeshPro>();
+        readonly List<string> statusTips = new List<string>();   // giải thích từng icon đang hiện (tooltip khi rê chuột)
         const float StatusIcon = 0.42f, StatusGap = 0.1f;
         Vector3 homePos;
         Transform rig;   // khung thở (idle), neo ở chân
@@ -137,40 +138,65 @@ namespace Combat
 
         void RefreshStatusIcons()
         {
-            var items = new List<(string sprite, string label)>();
-            if (strength != 0) items.Add(("status_strength", strength.ToString("+#;-#")));
-            if (weak > 0) items.Add(("status_weak", weak.ToString()));
-            if (vulnerable > 0) items.Add(("status_vulnerable", vulnerable.ToString()));
-            if (bleed > 0) items.Add(("status_poison", bleed.ToString()));   // chưa có icon Bleed riêng: dùng tạm icon poison
+            var items = new List<(string sprite, string label, string tip)>();
+            if (strength != 0) items.Add(("status_strength", strength.ToString("+#;-#"),
+                $"<b>Strength {strength:+#;-#}</b>: deals {Mathf.Abs(strength)} {(strength > 0 ? "more" : "less")} damage with every hit."));
+            if (weak > 0) items.Add(("status_weak", weak.ToString(), $"<b>Weak {weak}</b>: {Glossary.Keyword["Weak"]}"));
+            if (vulnerable > 0) items.Add(("status_vulnerable", vulnerable.ToString(), $"<b>Vulnerable {vulnerable}</b>: {Glossary.Keyword["Vulnerable"]}"));
+            if (bleed > 0) items.Add(("status_poison", bleed.ToString(), $"<b>Bleed {bleed}</b>: {Glossary.Keyword["Bleed"]}"));   // chưa có icon Bleed riêng: dùng tạm icon poison
+            ShowStatusIcons(statusRow, statusIcons, statusNums, statusTips, items, centered: true, order: 13);
+        }
 
-            while (statusIcons.Count < items.Count)
+        /// <summary>
+        /// Hàng icon trạng thái, số ở góc dưới phải, kèm câu giải thích cho tooltip (tips cùng thứ tự với icon đang bật).
+        /// Dùng cho quái (centered: căn giữa dưới thân) và thanh máu chung của đội (xếp từ gốc sang phải).
+        /// </summary>
+        internal static void ShowStatusIcons(Transform row, List<SpriteRenderer> icons, List<TextMeshPro> nums, List<string> tips,
+            List<(string sprite, string label, string tip)> items, bool centered, int order)
+        {
+            tips.Clear();
+            foreach (var it in items) tips.Add(it.tip);
+            while (icons.Count < items.Count)
             {
-                int i = statusIcons.Count;
-                var icon = ShapeFactory.MakeSprite(statusRow, "Status" + i, ShapeFactory.Square, Color.white,
-                    Vector2.one * StatusIcon, Vector3.zero, 13);
-                var num = ShapeFactory.MakeText(statusRow, "StatusNum" + i, "", 1.8f, Color.white,
-                    Vector3.zero, 14, new Vector2(0.5f, 0.3f), FontStyles.Bold);
+                int i = icons.Count;
+                var icon = ShapeFactory.MakeSprite(row, "Status" + i, ShapeFactory.Square, Color.white,
+                    Vector2.one * StatusIcon, Vector3.zero, order);
+                var num = ShapeFactory.MakeText(row, "StatusNum" + i, "", 1.8f, Color.white,
+                    Vector3.zero, order + 1, new Vector2(0.5f, 0.3f), FontStyles.Bold);
                 num.outlineWidth = 0.3f;
                 num.outlineColor = Color.black;
                 num.alignment = TextAlignmentOptions.BottomRight;
-                statusIcons.Add(icon);
-                statusNums.Add(num);
+                icons.Add(icon);
+                nums.Add(num);
             }
 
             float total = items.Count * StatusIcon + Mathf.Max(0, items.Count - 1) * StatusGap;
-            for (int i = 0; i < statusIcons.Count; i++)
+            float start = centered ? -total / 2f : 0f;
+            for (int i = 0; i < icons.Count; i++)
             {
                 bool on = i < items.Count;
-                statusIcons[i].enabled = on;
-                statusNums[i].enabled = on;
+                icons[i].enabled = on;
+                nums[i].enabled = on;
                 if (!on) continue;
-                float x = -total / 2f + StatusIcon / 2f + i * (StatusIcon + StatusGap);
-                CombatArt.Swap(statusIcons[i], CombatArt.Get(items[i].sprite), Vector2.one * StatusIcon);
-                statusIcons[i].transform.localPosition = new Vector3(x, 0, 0);
-                statusNums[i].text = items[i].label;
-                statusNums[i].transform.localPosition = new Vector3(x + 0.1f, -0.1f, 0);
+                float x = start + StatusIcon / 2f + i * (StatusIcon + StatusGap);
+                CombatArt.Swap(icons[i], CombatArt.Get(items[i].sprite), Vector2.one * StatusIcon);
+                icons[i].transform.localPosition = new Vector3(x, 0, 0);
+                nums[i].text = items[i].label;
+                nums[i].transform.localPosition = new Vector3(x + 0.1f, -0.1f, 0);
             }
         }
+
+        /// <summary>Giải thích trạng thái có icon nằm dưới điểm p (toạ độ world), null nếu không trỏ vào icon nào.</summary>
+        internal string StatusTipAt(Vector3 p)
+        {
+            for (int i = 0; i < statusTips.Count && i < statusIcons.Count; i++)
+                if (statusIcons[i].enabled && Over(statusIcons[i].bounds, p)) return statusTips[i];
+            return null;
+        }
+
+        /// <summary>p nằm trong hình chữ nhật của bounds trên mặt phẳng 2D (bỏ trục z), nới thêm pad cho icon nhỏ dễ trỏ.</summary>
+        internal static bool Over(Bounds b, Vector3 p, float pad = 0.05f) =>
+            Mathf.Abs(p.x - b.center.x) <= b.extents.x + pad && Mathf.Abs(p.y - b.center.y) <= b.extents.y + pad;
 
         /// <summary>Nhận sát thương, giáp hấp thụ trước. Trả về lượng máu thực sự mất.</summary>
         public int TakeDamage(int amount)

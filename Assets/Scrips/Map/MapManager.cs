@@ -59,6 +59,7 @@ namespace RunMap
         void Start()
         {
             if (!RunState.Active) RunState.NewRun(System.Environment.TickCount);
+            GameAudio.Music.Play(GameAudio.Music.Menu);
             GameUI.EquipmentScreen.Spawn();
             GameUI.DeckScreen.Spawn();
 #if UNITY_EDITOR
@@ -397,7 +398,12 @@ namespace RunMap
             cam.transform.position = p;
         }
 
-        void Choose(MapNode n)
+        // Cho bot demo (GameBot.AutoPlayer): panel phòng, và đang chạy animation mở cửa thì chưa chọn ô được
+        internal MapPanel Panel => panel;
+        internal bool Opening => opening;
+
+        /// <summary>Vào một ô (như người chơi bấm). Trả về loại phòng thật (ô "?" đã tung ra).</summary>
+        internal NodeType Choose(MapNode n)
         {
             RunState.Save(n);                       // trước khi vào: thoát giữa phòng thì Continue vào lại phòng này
             if (n.type != NodeType.Ancient) GameAudio.Sfx.Play(GameAudio.Sfx.Step);
@@ -408,7 +414,7 @@ namespace RunMap
             if (n.type == NodeType.Combat || n.type == NodeType.Elite || n.type == NodeType.Boss)
             {
                 SceneManager.LoadScene(combatScene);
-                return;
+                return n.type;
             }
             RefreshStates();
             hovered = null;
@@ -418,7 +424,7 @@ namespace RunMap
             if (room == NodeType.Combat)
             {
                 SceneManager.LoadScene(combatScene); // RunState.Current vẫn là Event → combat thường
-                return;
+                return room;
             }
             if (room == NodeType.Shop) { hud.SetActive(false); panel.OpenShop(OnPanelClosed); }
             else if (room == NodeType.Treasure) { hud.SetActive(false); panel.OpenChest("Treasure", OnPanelClosed); }
@@ -426,6 +432,7 @@ namespace RunMap
             // Cửa "Enter the Dungeon": mở cửa rồi mở rương quà đầu run
             else if (room == NodeType.Ancient) StartCoroutine(EnterDungeon(nodes.Find(v => v.node == n)));
             else if (room == NodeType.Rest) { hud.SetActive(false); panel.OpenRest(OnPanelClosed); }
+            return room;
         }
 
         void OnPanelClosed()

@@ -16,9 +16,12 @@ namespace GameUI
 
         public static string Key(string id) => "hint_" + id;
 
+        /// <summary>Bot demo chơi: không hiện gợi ý (chờ bấm) và giữ nguyên "chưa xem" cho người chơi thật.</summary>
+        public static bool Suppressed;
+
         public static void Request(string id, string text)
         {
-            if (PlayerPrefs.GetInt(Key(id), 0) == 1) return;
+            if (Suppressed || PlayerPrefs.GetInt(Key(id), 0) == 1) return;
             foreach (var q in queue) if (q.id == id) return;
             if (Current == null) Show(id, text);
             else queue.Enqueue((id, text));

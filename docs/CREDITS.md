@@ -21,3 +21,8 @@ https://freesound.org/s/388895/, giấy phép **CC BY-NC 4.0** (https://creative
 
 Các tiếng sau được **tự tổng hợp bằng code** cho game này (không có nguồn ngoài):
 `heal`, `insane`, `recover`, `scream`, `epiphany`, `victory`, `defeat`.
+
+## Nhạc nền (`Assets/Resources/Music/`)
+
+`menu.wav` (Main Menu + Map): "Modern Plague (Retro Gaming Version)" của **LonePeakMusic**.
+`combat.wav` (trận đấu): "Open Sore (Retro Gaming Version)" của **LonePeakMusic**.

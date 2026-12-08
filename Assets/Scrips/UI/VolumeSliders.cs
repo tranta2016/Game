@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace GameUI
 {
     /// <summary>
-    /// Dựng 3 hàng âm lượng (Tổng / Hiệu ứng / Giao diện) bằng cách nhân bản một nhãn + một slider mẫu,
+    /// Dựng 4 hàng âm lượng (Tổng / Nhạc / Hiệu ứng / Giao diện) bằng cách nhân bản một nhãn + một slider mẫu,
     /// xếp dọc từ topY xuống. Dùng ở Settings (Main Menu) và Pause Menu. Gọi trước DungeonTheme.Skin để slider được tô.
     /// </summary>
     public static class VolumeSliders
@@ -23,6 +23,7 @@ namespace GameUI
             var rows = new (string name, Func<float> get, Action<float> set, string preview)[]
             {
                 ("Master Volume", () => GameSettings.Volume, v => GameSettings.Volume = v, Sfx.BlockGain),
+                ("Music", () => GameSettings.MusicVolume, v => GameSettings.MusicVolume = v, null),   // nhạc đang chạy là tiếng thử
                 ("Effects", () => GameSettings.SfxVolume, v => GameSettings.SfxVolume = v, Sfx.BlockGain),
                 ("Interface", () => GameSettings.UiVolume, v => GameSettings.UiVolume = v, Sfx.Click),
             };
@@ -62,7 +63,7 @@ namespace GameUI
         /// <summary>Kéo slider thì phát thử tiếng tương ứng (thưa ra để không rè).</summary>
         static void Preview(string key)
         {
-            if (Time.unscaledTime - lastPreview < 0.2f) return;
+            if (key == null || Time.unscaledTime - lastPreview < 0.2f) return;
             lastPreview = Time.unscaledTime;
             Sfx.Play(key);
         }

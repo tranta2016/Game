@@ -208,6 +208,30 @@ namespace Combat
             CombatArt.Swap(intentBg, CombatArt.Or(icon, CombatArt.Get("intent_unknown")), Vector2.one * IntentIconSize);
         }
 
+        /// <summary>
+        /// Giải thích ý định khi chuột trỏ vào icon / số ý định (toạ độ world p), null nếu không trỏ vào.
+        /// targetName: hero sẽ bị đánh, null nếu chưa chốt (không gọi TargetOf ở đây: nó có thể tung random của trận).
+        /// </summary>
+        internal string IntentTipAt(Vector3 p, string targetName)
+        {
+            if (!intentBg.enabled) return null;
+            bool over = Over(intentBg.bounds, p) || (intentText.enabled && Over(intentText.GetComponent<Renderer>().bounds, p));
+            if (!over) return null;
+            int v = current.value;
+            return current.type switch
+            {
+                IntentType.Attack => $"<b>Attack</b>: deals {AttackDamage()} damage{(current.times > 1 ? $" {current.times} times" : "")}"
+                    + (targetName != null ? $" to {targetName}" : "") + ". Unblocked damage also raises Sanity."
+                    + (lure ? "\n<b>Siren's Lure</b>: always attacks the hero with the highest Sanity." : ""),
+                IntentType.Defend => $"<b>Defend</b>: gains {v} Block.",
+                IntentType.Buff => $"<b>Buff</b>: gains {v} Strength (+{v} damage on every hit).",
+                IntentType.Scream => $"<b>Scream</b>: every hero gains {v} Sanity.",
+                IntentType.Curse => $"<b>Curse</b>: adds {Mathf.Max(1, v)} Brine to your discard pile. Brine costs 1, does nothing and is removed when played.",
+                IntentType.Weaken => $"<b>Weaken</b>: the team gets Weak {v}: your cards deal 25% less damage.",
+                _ => null,
+            };
+        }
+
         public void HideIntent()
         {
             intentBg.enabled = false;

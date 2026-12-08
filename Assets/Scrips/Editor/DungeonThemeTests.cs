@@ -108,6 +108,33 @@ public class DungeonThemeTests
     }
 
     [Test]
+    public void GearSlot_FixedLayout_KeepsPrefabPositions_StillAutoSizesText()
+    {
+        root = new GameObject("Slot0", typeof(RectTransform));
+        ((RectTransform)root.transform).sizeDelta = new Vector2(1020, 140);   // hàng ở màn Equipment: ô icon riêng + ô mô tả
+        var v = root.AddComponent<GearSlotView>();
+        v.fixedLayout = true;
+        v.icon = Make("Icon", Color.white);
+        v.icon.rectTransform.anchoredPosition = new Vector2(-440, 0);
+        v.icon.rectTransform.sizeDelta = new Vector2(100, 100);
+        var go = new GameObject("Name", typeof(RectTransform));
+        go.transform.SetParent(root.transform, false);
+        v.nameText = UiKit.Text((RectTransform)go.transform, "", 30);
+        v.nameText.rectTransform.anchoredPosition = new Vector2(80, 6);
+        v.nameText.rectTransform.sizeDelta = new Vector2(796, 30);
+        v.statsText = UiKit.Text((RectTransform)new GameObject("Stats", typeof(RectTransform)).transform, "", 24);
+        v.statsText.transform.SetParent(root.transform, false);
+
+        v.Show(null, EquipSlot.Weapon);
+
+        Assert.AreEqual(new Vector2(-440, 0), v.icon.rectTransform.anchoredPosition);
+        Assert.AreEqual(new Vector2(100, 100), v.icon.rectTransform.sizeDelta);
+        Assert.AreEqual(new Vector2(80, 6), v.nameText.rectTransform.anchoredPosition);
+        Assert.AreEqual(new Vector2(796, 30), v.nameText.rectTransform.sizeDelta);
+        Assert.IsTrue(v.nameText.enableAutoSizing, "chữ vẫn tự co cho vừa ô");
+    }
+
+    [Test]
     public void UiKitText_UsesWhiteFace_NotProjectDefaultBlack()
     {
         root = new GameObject("Root", typeof(RectTransform));

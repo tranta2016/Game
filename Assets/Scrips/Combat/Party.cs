@@ -24,6 +24,10 @@ namespace Combat
         float barWidth;
         TextMeshPro hpText, blockText, statusText;
         GameObject blockBadge;
+        Transform statusRow;   // icon trạng thái chung (sau khiên); null = thiếu ảnh icon, dùng dòng chữ statusText
+        readonly System.Collections.Generic.List<SpriteRenderer> statusIcons = new System.Collections.Generic.List<SpriteRenderer>();
+        readonly System.Collections.Generic.List<TextMeshPro> statusNums = new System.Collections.Generic.List<TextMeshPro>();
+        readonly System.Collections.Generic.List<string> statusTips = new System.Collections.Generic.List<string>();
 
         public struct HitResult
         {
@@ -63,6 +67,12 @@ namespace Combat
             statusText = ShapeFactory.MakeText(transform, "Status", "", 2.2f, new Color(1f, 0.85f, 0.4f),
                 new Vector3(width / 2f + 0.9f + 1.5f, 0, 0), 63, new Vector2(3f, 0.35f), FontStyles.Bold);
             statusText.alignment = TextAlignmentOptions.Left;
+            if (CombatArt.Get("status_strength") != null)
+            {
+                statusRow = new GameObject("Statuses").transform;
+                statusRow.SetParent(transform, false);
+                statusRow.localPosition = new Vector3(width / 2f + 0.95f, 0, 0);   // ngay sau chỗ của khiên, xếp sang phải
+            }
 
             Refresh();
         }
@@ -76,12 +86,32 @@ namespace Combat
             hpText.text = $"HP {hp}/{maxHp}";
             blockBadge.SetActive(block > 0);
             blockText.text = block.ToString();
+            if (statusRow != null)
+            {
+                // Ward chưa có icon riêng: dùng ritual (nến trên vòng rune, như một ấn trấn giữ)
+                var items = new System.Collections.Generic.List<(string sprite, string label, string tip)>();
+                if (strength != 0) items.Add(("status_strength", strength.ToString("+#;-#"), $"<b>Strength {strength:+#;-#}</b>: {Glossary.Keyword["Strength"]}"));
+                if (thorns > 0) items.Add(("status_thorns", thorns.ToString(), $"<b>Thorns {thorns}</b>: {Glossary.Keyword["Thorns"]}"));
+                if (ward > 0) items.Add(("status_ritual", ward.ToString(), $"<b>Ward {ward}</b>: {Glossary.Keyword["Ward"]}"));
+                if (weak > 0) items.Add(("status_weak", weak.ToString(), $"<b>Weak {weak}</b>: your cards deal 25% less damage. Drops by 1 at the end of your turn."));
+                Combatant.ShowStatusIcons(statusRow, statusIcons, statusNums, statusTips, items, centered: false, order: 65);
+                statusText.text = "";
+                return;
+            }
             var parts = new System.Collections.Generic.List<string>();
             if (strength != 0) parts.Add($"Strength {strength:+#;-#}");
             if (thorns > 0) parts.Add($"<color=#C8E08A>Thorns {thorns}</color>");
             if (ward > 0) parts.Add($"<color=#B9A6FF>Ward {ward}</color>");
             if (weak > 0) parts.Add($"<color=#9FD3FF>Weak {weak}</color>");
             statusText.text = string.Join("  ", parts);
+        }
+
+        /// <summary>Giải thích trạng thái chung có icon dưới điểm p (toạ độ world), null nếu không trỏ vào icon nào.</summary>
+        internal string StatusTipAt(Vector3 p)
+        {
+            for (int i = 0; i < statusTips.Count && i < statusIcons.Count; i++)
+                if (statusIcons[i].enabled && Combatant.Over(statusIcons[i].bounds, p)) return statusTips[i];
+            return null;
         }
 
         public void GainThorns(int amount)

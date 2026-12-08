@@ -116,6 +116,7 @@ namespace RunMap
         void Begin(string title, Action close)
         {
             onClose = close;
+            rolledForms.Clear();
             page.SetActive(true);
             chooser.SetActive(false);
             chestButton.gameObject.SetActive(false);
@@ -137,26 +138,109 @@ namespace RunMap
 
         void ClearItems()
         {
-            foreach (var it in items) Destroy(it.go);
+            foreach (var it in items)
+            {
+                it.go.SetActive(false);   // Destroy chờ tới cuối frame: tắt trước để lưới / hàng xếp lại ngay
+                Destroy(it.go);
+            }
             items.Clear();
-            cardRow.localScale = Vector3.one;
+            foreach (var row in new[] { cardRow, gearRow }) PlaceRow(row, 0f, 0f, 1f);
+            if (pickView != null) pickView.gameObject.SetActive(false);
         }
 
-        /// <summary>Hàng bài quá dài thì thu nhỏ cả hàng cho vừa khung.</summary>
+        /// <summary>Hàng quá dài thì thu nhỏ cho vừa khung. Hai hàng thu cùng tỉ lệ để lá ở hàng trên / dưới to bằng nhau.</summary>
         void FitCardRow()
+        {
+            float wTop = RowWidth(cardRow), wBottom = RowWidth(gearRow);
+            float roomTop = ((RectTransform)cardRow).rect.width, roomBottom = ((RectTransform)gearRow).rect.width;
+            float k = Mathf.Min(wTop > roomTop && roomTop > 0 ? roomTop / wTop : 1f,
+                                wBottom > roomBottom && roomBottom > 0 ? roomBottom / wBottom : 1f);
+            PlaceRow(cardRow, wTop, roomTop, k);
+            PlaceRow(gearRow, wBottom, roomBottom, k);
+        }
+
+        float RowWidth(Transform row)
         {
             float w = 0;
             int n = 0;
             foreach (var it in items)
             {
-                if (it.go.transform.parent != cardRow) continue;
+                if (it.go.transform.parent != row) continue;
                 w += ((RectTransform)it.go.transform).sizeDelta.x;
                 n++;
             }
-            var layout = cardRow.GetComponent<HorizontalLayoutGroup>();
+            var layout = row.GetComponent<HorizontalLayoutGroup>();
             if (layout != null && n > 1) w += layout.spacing * (n - 1);
-            float room = ((RectTransform)cardRow).rect.width;
-            cardRow.localScale = Vector3.one * (w > room && room > 0 ? room / w : 1f);
+            return w;
+        }
+
+        /// <summary>
+        /// Thu hàng theo k. HorizontalLayoutGroup bị tràn thì xếp từ mép trái chứ không căn giữa,
+        /// nên sau khi thu quanh tâm hàng lệch phải k·(w − room)/2: dời ngược lại cho cân.
+        /// </summary>
+        static void PlaceRow(Transform row, float w, float room, float k)
+        {
+            var rt = (RectTransform)row;
+            rt.localScale = Vector3.one * k;
+            rt.anchoredPosition = new Vector2(w > room ? k * (room - w) / 2f : 0f, rt.anchoredPosition.y);
+        }
+
+        /// <summary>
+        /// Bày danh sách lá để chọn (Epiphany, Meditation, bỏ lá): lưới 5 lá một hàng, lá thu 80% để vừa 3 hàng,
+        /// nhiều hơn thì lăn chuột để cuộn. Nút Back ở dưới cùng, cạnh nút Leave.
+        /// </summary>
+        void AddCardList(List<CardData> cards, Action<Item> onClick, Action back)
+        {
+            var grid = PickGrid();
+            foreach (var c in cards) AddCard(c, 0, onClick, grid);
+            AddBackButton(back);
+        }
+
+        const float PickScale = 0.8f;
+        RectTransform pickView, pickContent;   // khung cuộn + lưới 5 cột, tạo lần đầu cần
+
+        RectTransform PickGrid()
+        {
+            if (pickView == null)
+            {
+                // giữa dòng gợi ý (đáy y 340) và nút Leave (đỉnh y -410): vừa 3 hàng lá ở 80%
+                pickView = UiKit.Rect(page.transform, "PickView", new Vector2(0.5f, 0.5f), new Vector2(0, -38), new Vector2(1000, 736));
+                UiKit.Image(pickView, new Color(0, 0, 0, 0));   // bắt lăn chuột ở khe giữa các lá
+                pickView.gameObject.AddComponent<RectMask2D>();
+                pickContent = UiKit.Rect(pickView, "Content", new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+                pickContent.localScale = Vector3.one * PickScale;
+                var grid = pickContent.gameObject.AddComponent<GridLayoutGroup>();
+                grid.cellSize = new Vector2(200, 280);   // = CardTemplate
+                grid.spacing = new Vector2(36, 30);
+                grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+                grid.constraintCount = 5;
+                grid.childAlignment = TextAnchor.UpperCenter;
+                grid.padding = new RectOffset(0, 0, 20, 0);   // viên Energy nhô lên khỏi lá: không bị khung cuộn cắt mất
+                var fit = pickContent.gameObject.AddComponent<ContentSizeFitter>();
+                fit.horizontalFit = fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                var scroll = pickView.gameObject.AddComponent<ScrollRect>();
+                scroll.viewport = pickView;
+                scroll.content = pickContent;
+                scroll.horizontal = false;
+                scroll.movementType = ScrollRect.MovementType.Clamped;
+                scroll.scrollSensitivity = 40;
+            }
+            pickView.gameObject.SetActive(true);
+            pickContent.anchoredPosition = Vector2.zero;   // về đầu danh sách
+            return pickContent;
+        }
+
+        /// <summary>Nút Back ở dưới cùng, bên trái chỗ nút Leave (cùng cỡ).</summary>
+        void AddBackButton(Action back)
+        {
+            var it = AddOption("Back", "", back, row: page.transform);
+            var rt = (RectTransform)it.go.transform;
+            var leave = (RectTransform)leaveButton.transform;
+            rt.anchorMin = leave.anchorMin;
+            rt.anchorMax = leave.anchorMax;
+            rt.pivot = leave.pivot;
+            rt.sizeDelta = leave.sizeDelta;
+            rt.anchoredPosition = leave.anchoredPosition - new Vector2(leave.sizeDelta.x + 40f, 0);
         }
 
         void ShowLeave(string label)
@@ -397,9 +481,9 @@ namespace RunMap
             (RunState.ScarCount(i) > 0 ? $" <color=#FF8A8A>{RunState.ScarCount(i)} Scar{(RunState.ScarCount(i) > 1 ? "s" : "")}</color>" : "");
 
         /// <summary>Nút lựa chọn = bản sao nút Leave, xếp trong hàng bài. Không đủ Gold thì nút mờ.</summary>
-        Item AddOption(string title, string desc, Action onClick, int price = 0)
+        Item AddOption(string title, string desc, Action onClick, int price = 0, Transform row = null)
         {
-            var b = Instantiate(leaveButton, cardRow);
+            var b = Instantiate(leaveButton, row != null ? row : cardRow);
             b.gameObject.SetActive(true); // nút Leave gốc thường đang bị Begin() ẩn, bản sao ẩn theo
             b.onClick.RemoveAllListeners();
             ((RectTransform)b.transform).sizeDelta = new Vector2(380f, 200f);
@@ -441,18 +525,22 @@ namespace RunMap
             ClearItems();
             titleText.text = meditate ? "Meditation" : "Epiphany";
             hintText.text = meditate ? "Choose an awakened card to reshape" : "Choose a card to awaken";
-            foreach (var c in cards) AddCard(c, 0, it => ShowEpiphanyChoices(it.card, price, meditate));
-            AddOption("Back", "", back);
+            AddCardList(cards, it => ShowEpiphanyChoices(it.card, price, meditate, back), back);
         }
 
-        void ShowEpiphanyChoices(CardData card, int price, bool meditate)
+        // Biến thể đã tung cho từng lá trong lần ghé phòng này: Back rồi chọn lại cùng lá thì ra y như cũ (không tung lại để câu Divine)
+        readonly Dictionary<string, List<CardData>> rolledForms = new Dictionary<string, List<CardData>>();
+
+        void ShowEpiphanyChoices(CardData card, int price, bool meditate, Action backToMenu)
         {
             ClearItems();
             titleText.text = $"{(meditate ? "Meditation" : "Epiphany")}: {card.title}";
             hintText.text = "Choose one form";
             ConceptPopup.Request(ConceptPopup.Epiphany);
-            var options = meditate ? CardLibrary.Meditations(card, CardLibrary.DivineChance)
-                                   : CardLibrary.Epiphanies(card, CardLibrary.DivineChance);
+            string key = (meditate ? "M:" : "E:") + card.title;
+            if (!rolledForms.TryGetValue(key, out var options))
+                rolledForms[key] = options = meditate ? CardLibrary.Meditations(card, CardLibrary.DivineChance)
+                                                      : CardLibrary.Epiphanies(card, CardLibrary.DivineChance);
             foreach (var v in options)
                 AddCard(v, 0, it =>
                 {
@@ -460,6 +548,7 @@ namespace RunMap
                     RunState.Deck[RunState.Deck.IndexOf(card)] = it.card;
                     Close();
                 });
+            AddBackButton(() => OpenEpiphany(price, backToMenu, meditate));   // đổi ý: chọn lá khác
         }
 
         // ───────────────────────── Phòng "?": sự kiện tiêu tiền ─────────────────────────
@@ -645,9 +734,7 @@ namespace RunMap
             ClearItems();
             hintText.text = hint;
             var seen = new HashSet<string>();
-            foreach (var c in RunState.Deck)
-                if (!c.isDebuff && seen.Add(c.title)) AddCard(c, 0, it => onPick(it.card));
-            AddOption("Back", "", back);
+            AddCardList(RunState.Deck.FindAll(c => !c.isDebuff && seen.Add(c.title)), it => onPick(it.card), back);
         }
 
         // ───────────────────────── Chọn người mặc ─────────────────────────
@@ -697,9 +784,9 @@ namespace RunMap
 
         static List<CardData> PickCards(int count) => CardLibrary.PickRewards(count);
 
-        void AddCard(CardData c, int price, Action<Item> onClick)
+        void AddCard(CardData c, int price, Action<Item> onClick, Transform row = null)
         {
-            var v = Instantiate(cardTemplate, cardRow);
+            var v = Instantiate(cardTemplate, row != null ? row : cardRow);
             v.gameObject.SetActive(true);
             v.Show(c);
             Add(new Item { go = v.gameObject, button = v.button, priceText = v.priceText, card = c, price = price }, onClick);

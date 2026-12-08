@@ -30,6 +30,7 @@ namespace GameUI
         void Start()
         {
             Time.timeScale = 1f;
+            GameAudio.Music.Play(GameAudio.Music.Menu);
             BuildVolumeSliders();   // trước Skin để slider mới được tô theo theme
             DungeonTheme.Skin(transform);
             AddBackground(GameArt.ArtLibrary.MenuBackground);
@@ -96,7 +97,7 @@ namespace GameUI
             else continueButton.interactable = false;
         }
 
-        void NewRun()
+        internal void NewRun()
         {
             RunState.Clear(); // Map tự sinh run mới khi chưa có run
             RunState.DeleteSave();

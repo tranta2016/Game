@@ -11,11 +11,12 @@ namespace Combat
     {
         static Sprite _square, _circle, _plate, _triangle;
 
-        public static Sprite Square => _square ??= MakeSprite(16, (x, y, s) => 1f, Vector4.zero);
-        public static Sprite Circle => _circle ??= MakeSprite(128, CircleAlpha, Vector4.zero);
+        // "== null" thay vì ??=: sprite tạo lúc chạy bị huỷ khi thoát Play Mode / đổi scene test, biến static vẫn giữ object chết
+        public static Sprite Square => _square != null ? _square : _square = MakeSprite(16, (x, y, s) => 1f, Vector4.zero);
+        public static Sprite Circle => _circle != null ? _circle : _circle = MakeSprite(128, CircleAlpha, Vector4.zero);
         /// <summary>Tấm đá vát góc, có vân và gờ sáng/tối (xám, tô màu bằng color). Dùng Sliced. Theme Deep Dungeon.</summary>
-        public static Sprite Plate => _plate ??= MakePlate();
-        public static Sprite Triangle => _triangle ??= MakeSprite(64, TriangleAlpha, Vector4.zero);
+        public static Sprite Plate => _plate != null ? _plate : _plate = MakePlate();
+        public static Sprite Triangle => _triangle != null ? _triangle : _triangle = MakeSprite(64, TriangleAlpha, Vector4.zero);
 
         delegate float AlphaFn(int x, int y, int size);
 

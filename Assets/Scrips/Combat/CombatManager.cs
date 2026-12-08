@@ -131,6 +131,9 @@ namespace Combat
         SpriteRenderer bannerBg;
         static readonly Vector2 BannerBox = new Vector2(9f, 1.7f);
         static readonly Vector2 PileBox = new Vector2(1.25f, 1.25f);
+        /// <summary>Trận xong: về bản đồ (người chơi bấm, hoặc bot demo). Thua / hạ Boss thì bản đồ tự sinh run mới.</summary>
+        internal void LeaveCombat() => SceneManager.LoadScene(mapScene);
+
         static bool OverPile(Vector3 mp, Vector3 pile) =>
             Mathf.Abs(mp.x - pile.x) <= PileBox.x / 2f && Mathf.Abs(mp.y - pile.y) <= PileBox.y / 2f;
         SpriteRenderer endTurnBg;
@@ -150,12 +153,14 @@ namespace Combat
         readonly List<SpriteRenderer> ultSlots = new List<SpriteRenderer>();
         const float UltSegH = 0.55f, UltSegW = 0.42f, UltGap = 0.08f;
         readonly SpriteRenderer[] ultButtons = new SpriteRenderer[HeroInfo.Count];
+        readonly SpriteRenderer[] ultFaces = new SpriteRenderer[HeroInfo.Count];
         readonly BoxCollider2D[] ultHitboxes = new BoxCollider2D[HeroInfo.Count];
         readonly TextMeshPro[] ultTexts = new TextMeshPro[HeroInfo.Count];
 
         void Start()
         {
             cam = Camera.main;
+            Music.Play(Music.Combat);
             GameUI.EquipmentScreen.Spawn();
             GameUI.DeckScreen.Spawn();
             GameUI.Hints.ClearQueue();
@@ -427,20 +432,35 @@ namespace Combat
                     new Vector2(UltSegW, UltSegH), new Vector3(x, cy, 0), 52));
             }
 
-            // 3 nút: Kael trên cùng, Brann giữa, Lyra dưới
+            // 3 nút chân dung: Kael trên cùng, Brann giữa, Lyra dưới
             float btnH = (totalH - 2 * 0.12f) / 3f;
-            float btnX = -8.2f;
+            float btnX = -8.2f, inner = btnH - 0.1f;
             for (int i = 0; i < HeroInfo.Count; i++)
             {
+                var hero = (Hero)i;
                 float cy = bottom + totalH - btnH / 2f - i * (btnH + 0.12f);
-                var pos = new Vector3(btnX, cy, 0);
-                ultButtons[i] = ShapeFactory.MakeSprite(root, $"Ult_{(Hero)i}", ShapeFactory.Plate, Color.gray,
-                    new Vector2(1.3f, btnH), pos, 50);
+                ultButtons[i] = ShapeFactory.MakeSprite(root, $"Ult_{hero}", ShapeFactory.Plate, Color.gray,
+                    new Vector2(btnH, btnH), new Vector3(btnX, cy, 0), 50);
                 ultHitboxes[i] = ultButtons[i].gameObject.AddComponent<BoxCollider2D>();
                 ultHitboxes[i].size = ultButtons[i].size;
-                ultTexts[i] = ShapeFactory.MakeText(root, $"UltText_{(Hero)i}", "", 2.1f, Color.white,
-                    pos, 51, new Vector2(1.3f, btnH), FontStyles.Bold);
+                var frame = ultButtons[i].transform;   // con của khung để nhấp nháy cùng khung
+
+                var portrait = GameArt.ArtLibrary.Portrait(hero);
+                ultFaces[i] = ShapeFactory.MakeSprite(frame, "Face", portrait != null ? portrait : ShapeFactory.Circle,
+                    portrait != null ? Color.white : HeroInfo.Color(hero), new Vector2(inner, inner), Vector3.zero, 51);
+                if (portrait != null)
+                {
+                    Vector2 n = portrait.bounds.size;   // co đều cho vừa ô, không kéo méo
+                    ultFaces[i].transform.localScale = Vector3.one * (inner / Mathf.Max(n.x, n.y));
+                }
+
+                var badgePos = new Vector3(0, -inner / 2f + 0.12f, 0);
+                ShapeFactory.MakeSprite(frame, "Badge", ShapeFactory.Plate, new Color(0.06f, 0.05f, 0.05f, 0.9f),
+                    new Vector2(inner, 0.24f), badgePos, 53);
+                ultTexts[i] = ShapeFactory.MakeText(frame, "BadgeText", "", 1.6f, Color.white,
+                    badgePos, 54, new Vector2(inner, 0.24f), FontStyles.Bold);
             }
+            RefreshUltBar();   // có chi phí + phủ xám ngay trong lúc hiện banner "Battle Start"
         }
 
         void BuildArrow()
@@ -1302,7 +1322,7 @@ namespace Combat
             RefreshUltBar();
         }
 
-        void RefreshUltBar()
+        internal void RefreshUltBar()
         {
             bool full = ultPoints >= ultMax - 0.001f;
             for (int i = 0; i < ultFills.Count; i++)
@@ -1322,12 +1342,14 @@ namespace Combat
                 var h = heroes[i];
                 bool usable = CanUseUlt(i);
                 if (usable) GameUI.Hints.Request("ultimate", "The Ultimate bar fills every turn, with every card and every kill. " +
-                    "Click a glowing hero button on the left to unleash their Ultimate.");
+                    "Click a glowing hero portrait at the bottom-left to unleash their Ultimate.");
                 ultButtons[i].color = usable ? HeroInfo.Color((Hero)i) : GameUI.DungeonTheme.Stone;
+                if (GameArt.ArtLibrary.Portrait((Hero)i) != null)
+                    ultFaces[i].color = usable ? Color.white : new Color(0.55f, 0.55f, 0.55f);
                 string sub = h.insane ? "<color=#E080FF>LOCKED</color>"
                            : h.freeUlt ? "<color=#FFD24A>FREE</color>"
                            : $"{UltCost(i):0.##}";
-                ultTexts[i].text = $"{HeroInfo.Name((Hero)i)}\n<size=80%>{sub}</size>";
+                ultTexts[i].text = sub;
             }
         }
 
@@ -1423,8 +1445,7 @@ namespace Combat
                 for (int i = 0; i < HeroInfo.Count; i++)
                 {
                     float pulse = CanUseUlt(i) ? 1f + 0.06f * Mathf.Sin(Time.time * 6f + i) : 1f;
-                    ultButtons[i].transform.localScale = Vector3.one * pulse;
-                    ultTexts[i].transform.localScale = Vector3.one * pulse;
+                    ultButtons[i].transform.localScale = Vector3.one * pulse;   // chân dung, huy hiệu là con nên theo khung
                 }
             }
 
@@ -1459,7 +1480,7 @@ namespace Combat
                 var es = UnityEngine.EventSystems.EventSystem.current;
                 if (mouse.leftButton.wasPressedThisFrame && (es == null || !es.IsPointerOverGameObject()))
                 {
-                    SceneManager.LoadScene(mapScene);
+                    LeaveCombat();
                 }
                 return;
             }
@@ -1529,23 +1550,67 @@ namespace Combat
             var want = state == State.PlayerTurn && dragging == null ? hovered : null;
             var lines = want != null ? Glossary.For(want.Shown) : null;
             if (lines != null && lines.Count == 0) want = null;
-            if (want == tipFor && want?.Shown == tipData) return;
+            if (want == null && dragging == null && hovered == null && RefreshInfoTip()) return;   // icon trạng thái / ý định
+            tipInfo = null;
+            if (want == tipFor && want?.Shown == tipData && tipBg.gameObject.activeSelf == (want != null)) return;
             tipFor = want;
             tipData = want?.Shown;
             tipBg.gameObject.SetActive(want != null);
             if (want == null) return;
 
-            tipText.text = string.Join("\n", lines);
-            float w = TipW - 0.3f;
-            float h = tipText.GetPreferredValues(tipText.text, w, 0).y + 0.3f;
-            tipText.rectTransform.sizeDelta = new Vector2(w, h - 0.3f);
-            tipBg.size = new Vector2(TipW, h);
+            float h = LayoutTip(string.Join("\n", lines));
             const float HoverScale = 1.15f;   // như LayoutHand
             float half = CardObject.Width * HoverScale / 2f + 0.15f + TipW / 2f;
             float x = want.targetPos.x + half;
             if (x + TipW / 2f > 8.6f) x = want.targetPos.x - half;
             float top = want.targetPos.y + CardObject.Height * HoverScale / 2f;
             tipBg.transform.position = new Vector3(x, top - h / 2f, 0);
+        }
+
+        string tipInfo;   // tooltip trạng thái / ý định đang hiện, null = không
+
+        /// <summary>Đặt chữ cho khung tooltip và co khung theo chữ. Trả về chiều cao khung.</summary>
+        float LayoutTip(string text)
+        {
+            tipText.text = text;
+            float w = TipW - 0.3f;
+            float h = tipText.GetPreferredValues(text, w, 0).y + 0.3f;
+            tipText.rectTransform.sizeDelta = new Vector2(w, h - 0.3f);
+            tipBg.size = new Vector2(TipW, h);
+            return h;
+        }
+
+        /// <summary>
+        /// Rê chuột vào icon ý định / trạng thái của quái, hoặc icon trạng thái chung của đội: hiện giải thích ngay cạnh con trỏ.
+        /// Trả về true nếu đang hiện tooltip loại này.
+        /// </summary>
+        bool RefreshInfoTip()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || cam == null || state == State.Over || GameUI.UiKit.Blocking) return false;
+            Vector3 mp = cam.ScreenToWorldPoint(mouse.position.ReadValue());
+            mp.z = 0;
+            string info = party != null ? party.StatusTipAt(mp) : null;
+            foreach (var e in enemies)
+            {
+                if (info != null) break;
+                if (e.IsDead) continue;
+                int t = tauntActive ? (int)Hero.Brann : e.target;   // không gọi TargetOf: nó có thể tung random của trận
+                info = e.IntentTipAt(mp, t >= 0 ? HeroInfo.Name((Hero)t) : null) ?? e.StatusTipAt(mp);
+            }
+            if (info == null) return false;
+            tipFor = null;
+            tipData = null;
+            if (info == tipInfo && tipBg.gameObject.activeSelf) return true;
+            tipInfo = info;
+            tipBg.gameObject.SetActive(true);
+            float h = LayoutTip(info);
+            // quái đứng bên phải màn: hộp sang trái con trỏ; tràn mép trái (thanh máu đội) thì sang phải
+            float x = mp.x - 0.35f - TipW / 2f;
+            if (x - TipW / 2f < -9.3f) x = mp.x + 0.35f + TipW / 2f;
+            float top = Mathf.Min(mp.y + 0.2f, 5.3f);
+            tipBg.transform.position = new Vector3(x, Mathf.Max(top - h / 2f, -5.3f + h / 2f), 0);
+            return true;
         }
 
         void RefreshHint()

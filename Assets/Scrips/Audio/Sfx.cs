@@ -52,7 +52,7 @@ namespace GameAudio
                 source = go.AddComponent<AudioSource>();
                 source.playOnAwake = false;
             }
-            volume *= key == Click ? GameUI.GameSettings.UiVolume : GameUI.GameSettings.SfxVolume;   // tổng nhân sẵn qua AudioListener
+            volume *= GameUI.GameSettings.Loudness(key == Click ? GameUI.GameSettings.UiVolume : GameUI.GameSettings.SfxVolume);   // tổng nhân sẵn qua AudioListener
             // UnityEngine.Random (không phải GameRng) để âm thanh không làm lệch chuỗi random của trận
             source.PlayOneShot(clips[Random.Range(0, clips.Length)], volume);
         }
