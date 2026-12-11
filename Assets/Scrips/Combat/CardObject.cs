@@ -98,6 +98,7 @@ namespace Combat
             title.enableAutoSizing = true;
             title.fontSizeMin = 1.4f;
             title.fontSizeMax = 2.8f;
+            title.characterWidthAdjustment = 30f;   // tên dài: ép bề ngang chữ trước, rồi mới thu cỡ chữ
             if (framed) { title.outlineWidth = 0.2f; title.outlineColor = Color.black; }   // chữ trắng trên băng đá đã tô màu
             ShapeFactory.MakeText(visuals, "Type", $"{data.type} · {data.OwnerName}", framed ? 1.5f : 1.8f,
                 Color.Lerp(data.OwnerColor, Color.white, 0.5f),
@@ -109,9 +110,17 @@ namespace Combat
                 new Vector2(0.62f, 0.62f), new Vector3(-Width / 2f + 0.12f, Height / 2f - 0.12f, 0), 5);
             costText = ShapeFactory.MakeText(visuals, "Cost", data.cost.ToString(), 3.6f, Color.black,
                 new Vector3(-Width / 2f + 0.12f, Height / 2f - 0.12f, 0), 6, new Vector2(0.6f, 0.6f), FontStyles.Bold);
+            var gem = RarityArt(data.rarity);
+            if (gem != null)
+                ShapeFactory.MakeSprite(visuals, "Rarity", gem, Color.white, CombatArt.Fit(gem, new Vector2(0.32f, 0.32f)),
+                    new Vector3(0, -Height / 2f + 0.07f, 0), 5);
 
             glow.enabled = wasPlayable;
         }
+
+        /// <summary>Viên đá độ hiếm giữa mép dưới lá (Resources/UI/Combat/rarity_common|uncommon|rare); lá khởi đầu không có.</summary>
+        public static Sprite RarityArt(CardRarity r) =>
+            r == CardRarity.Starter ? null : CombatArt.Get("rarity_" + r.ToString().ToLowerInvariant());
 
         /// <summary>teamStrength = Strength chung + damage vũ khí của chủ lá; bonusBlock = Block từ áo.</summary>
         public void RefreshText(int teamStrength, int bonusBlock = 0, int combo = -1, int partyBlock = -1)

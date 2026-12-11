@@ -44,7 +44,7 @@ namespace RunMap
         readonly HashSet<MapNode> available = new HashSet<MapNode>();
         Camera cam;
         MapPanel panel;
-        TextMeshPro headerText, tooltipText;
+        GameUI.RunHud runHud;   // thanh trên cùng, chú thích, tên phòng khi rê chuột (UI màn hình)
         GameObject hud;
         NodeView hovered;
         float camMinY, camMaxY;
@@ -215,7 +215,7 @@ namespace RunMap
             opening = true;
             GameAudio.Sfx.Play(GameAudio.Sfx.Door);
             hovered = null;
-            tooltipText.text = "";
+            runHud.Tooltip = "";
             v.root.localScale = Vector3.one;
             var glowBase = v.mark.color;
             for (float t = 0; t < 0.7f; t += Time.deltaTime)
@@ -245,42 +245,14 @@ namespace RunMap
             panel.OpenChest("Ancient's Blessing", OnPanelClosed);
         }
 
+        /// <summary>HUD là UI màn hình (trên vignette): thanh trên cùng, chú thích loại phòng góc phải, tên phòng ở đáy.</summary>
         void BuildHud()
         {
-            var hud = new GameObject("Hud").transform;
-            this.hud = hud.gameObject;
-            hud.SetParent(cam.transform, false);
-            hud.localPosition = new Vector3(0, 0, 10);
-            float h = cam.orthographicSize, w = h * cam.aspect;
-
-            headerText = ShapeFactory.MakeText(hud, "Header", "", 3.4f, GameUI.DungeonTheme.Torch,
-                new Vector3(-w + 2.4f, h - 0.5f, 0), 20, new Vector2(4.5f, 0.6f), FontStyles.Bold);
-            headerText.textWrappingMode = TextWrappingModes.NoWrap;
-            headerText.alignment = TextAlignmentOptions.Left;
-
-            tooltipText = ShapeFactory.MakeText(hud, "Tooltip", "", 3.2f, new Color(1f, 0.9f, 0.6f),
-                new Vector3(0, -h + 0.45f, 0), 20, new Vector2(8f, 0.6f), FontStyles.Bold);
-
-            // Chú thích ký hiệu góc phải
             var types = new[] { NodeType.Combat, NodeType.Elite, NodeType.Event, NodeType.Rest, NodeType.Shop, NodeType.Treasure, NodeType.Boss };
-            float legendH = types.Length * 0.6f + 0.3f;
-            // Đẩy xuống dưới nút Equipment (prefab: cao 60 + lề 20 + khe 10px, CanvasScaler 1920x1080 match 0.5)
-            float top = h - 90f * Mathf.Sqrt(Screen.width / 1920f * Screen.height / 1080f) * 2f * h / Screen.height;
-            ShapeFactory.MakeSprite(hud, "LegendBg", ShapeFactory.Plate, GameUI.DungeonTheme.Stone,
-                new Vector2(3.4f, legendH), new Vector3(w - 1.85f, top - 0.3f - legendH / 2f, 0), 19);
-            for (int i = 0; i < types.Length; i++)
-            {
-                var pos = new Vector3(w - 2.6f, top - 0.6f - i * 0.6f, 0);
-                var icon = GameArt.ArtLibrary.Node(types[i]);
-                ShapeFactory.MakeSprite(hud, "LegendDot", icon != null ? icon : ShapeFactory.Circle,
-                    icon != null ? Color.white : TypeColor(types[i]), new Vector2(0.42f, 0.42f), pos, 20);
-                if (icon == null)
-                    ShapeFactory.MakeText(hud, "LegendSym", TypeSymbol(types[i]) == "BOSS" ? "B" : TypeSymbol(types[i]),
-                        2.4f, Color.white, pos, 21, new Vector2(0.42f, 0.42f), FontStyles.Bold);
-                var t = ShapeFactory.MakeText(hud, "LegendName", TypeName(types[i]), 2.6f, GameUI.DungeonTheme.Parchment,
-                    pos + new Vector3(1.3f, 0, 0), 21, new Vector2(2f, 0.42f));
-                t.alignment = TextAlignmentOptions.Left;
-            }
+            var legend = new List<(string, Sprite, Color)>();
+            foreach (var t in types) legend.Add((TypeName(t), GameArt.ArtLibrary.Node(t), TypeColor(t)));
+            runHud = GameUI.RunHud.SpawnMap(legend);
+            hud = runHud.gameObject;
         }
 
         // ───────────────────────── Trạng thái ─────────────────────────
@@ -312,9 +284,7 @@ namespace RunMap
                 var c = walked ? EdgeVisitedColor : next ? GameUI.DungeonTheme.Parchment : EdgeColor;
                 foreach (var d in e.dots) d.color = c;
             }
-
-            string hp = RunState.PartyHp > 0 ? $"   HP {RunState.PartyHp}/{RunState.PartyMaxHp}" : "";
-            headerText.text = $"Floor {curFloor + 1}/{RunState.Map.floors.Count}{hp}   Gold {RunState.Gold}   Deck {RunState.Deck?.Count ?? 0}";
+            runHud.Refresh();
         }
 
         static void SetAlpha(SpriteRenderer sr, float a)
@@ -361,6 +331,9 @@ namespace RunMap
 
             Vector3 mp = cam.ScreenToWorldPoint(screen);
             mp.z = 0;
+            // chuột trên HUD (thanh trên cùng, chú thích, nút): coi như không trỏ vào node nào nằm khuất phía sau
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es != null && es.IsPointerOverGameObject()) mp = new Vector3(1e6f, 0f, 0f);
             UpdateHover(mp);
 
             if (pressing && mouse.leftButton.wasReleasedThisFrame)
@@ -388,7 +361,7 @@ namespace RunMap
                 v.root.localScale = Vector3.one * s;
             }
             // cửa đã có chữ "Enter the Dungeon" ngay bên dưới, không hiện tooltip trùng
-            tooltipText.text = hovered != null && hovered.node.type != NodeType.Ancient ? TypeName(hovered.node.type) : "";
+            runHud.Tooltip = hovered != null && hovered.node.type != NodeType.Ancient ? TypeName(hovered.node.type) : "";
         }
 
         void SetCamY(float y)
@@ -418,7 +391,7 @@ namespace RunMap
             }
             RefreshStates();
             hovered = null;
-            tooltipText.text = "";
+            runHud.Tooltip = "";
             // Phòng "?" tung ra loại thật: Combat / Shop / Treasure / Event (xem RunState.RollUnknown)
             var room = n.type == NodeType.Event ? RunState.RollUnknown() : n.type;
             if (room == NodeType.Combat)

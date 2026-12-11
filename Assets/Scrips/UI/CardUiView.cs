@@ -38,7 +38,8 @@ namespace GameUI
             Place(descText, CardObject.FramedDesc);
             titleText.enableAutoSizing = true;
             titleText.fontSizeMax = titleText.fontSize;
-            titleText.fontSizeMin = 10f;
+            titleText.fontSizeMin = 13f;
+            titleText.characterWidthAdjustment = 30f;   // tên dài: ép bề ngang chữ trước, rồi mới thu cỡ chữ
             titleText.outlineWidth = 0.2f;
             titleText.outlineColor = Color.black;
             var orb = transform.Find("CostOrb");
@@ -73,10 +74,25 @@ namespace GameUI
             art.sprite = sprite;
             art.color = sprite != null ? Color.white : c.ArtColor;
             titleText.text = c.title;
+            titleText.characterSpacing = c.title.Length > 9 ? 1f : 6f;   // tên dài giãn ít để còn đọc được
+            ShowRarity(c);
             typeText.text = $"{c.type} · {c.OwnerName}";
             typeText.color = Color.Lerp(c.OwnerColor, Color.white, 0.5f);
             descText.text = c.Describe(0, 0);
             costText.text = c.cost.ToString();
+        }
+
+        Image gem;
+
+        /// <summary>Viên đá độ hiếm giữa mép dưới lá (cùng ảnh với lá trong trận); lá khởi đầu không có.</summary>
+        void ShowRarity(CardData c)
+        {
+            var s = CardObject.RarityArt(c.rarity);
+            if (s == null) { if (gem != null) gem.enabled = false; return; }
+            if (gem == null)
+                gem = UiArt.Picture(UiKit.Rect(transform, "RarityIcon", new Vector2(0.5f, 0.5f), new Vector2(0, -131), new Vector2(32, 32)), s);
+            gem.sprite = s;
+            gem.enabled = true;
         }
 
         public void OnPointerEnter(PointerEventData e) => UiTooltip.Show(card != null ? Glossary.For(card) : null, (RectTransform)transform);

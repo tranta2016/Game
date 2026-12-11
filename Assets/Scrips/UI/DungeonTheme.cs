@@ -81,8 +81,11 @@ namespace GameUI
                 }
             }
 
+            // Font chung của game = font mặc định trong TMP Settings (Magicmedieval); chữ trong prefab còn trỏ font cũ thì đổi
+            var gameFont = TMP_Settings.defaultFontAsset;
             foreach (var t in root.GetComponentsInChildren<TMP_Text>(true))
             {
+                if (gameFont != null && t.font != gameFont) t.font = gameFont;   // đổi font cũng đổi về material mặc định của font (mặt chữ trắng)
                 if (t.name.Contains("Title"))
                 {
                     t.color = Torch;

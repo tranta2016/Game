@@ -95,6 +95,8 @@ namespace RunMap
         internal readonly List<Item> items = new List<Item>();
         Action onClose;
         Vector2 lidHome;
+        Backdrop pageBackdrop, chooserBackdrop;
+        HeroChips partyChips;   // thanh Sanity 3 hero ở Rest / Chapel
 
         public bool IsOpen => page.activeSelf;
 
@@ -103,6 +105,11 @@ namespace RunMap
         void Awake()
         {
             DungeonTheme.Skin(transform);
+            pageBackdrop = Backdrop.On(FullImage(page));
+            chooserBackdrop = Backdrop.On(FullImage(chooser));
+            UiArt.AddIcon(goldText, "gold", 46);
+            partyChips = HeroChips.Build((RectTransform)page.transform, new Vector2(0, 290), new Vector2(0.5f, 0.5f));
+            partyChips.gameObject.SetActive(false);
             leaveButton.onClick.AddListener(Close);
             chestButton.onClick.AddListener(() => StartCoroutine(OpenChestRoutine()));
             lidHome = chestLid.anchoredPosition;
@@ -111,11 +118,19 @@ namespace RunMap
             page.SetActive(false);
         }
 
+        static Image FullImage(GameObject go)
+        {
+            var img = go.GetComponent<Image>();
+            return img != null ? img : go.AddComponent<Image>();
+        }
+
         // ───────────────────────── Mở / đóng ─────────────────────────
 
-        void Begin(string title, Action close)
+        /// <summary>room: tên ảnh nền Resources/UI/Rooms/&lt;room&gt; (thiếu ảnh thì Map mờ phía sau + khung panel).</summary>
+        void Begin(string title, Action close, string room)
         {
             onClose = close;
+            pageBackdrop.Show(room);
             rolledForms.Clear();
             page.SetActive(true);
             chooser.SetActive(false);
@@ -146,6 +161,7 @@ namespace RunMap
             items.Clear();
             foreach (var row in new[] { cardRow, gearRow }) PlaceRow(row, 0f, 0f, 1f);
             if (pickView != null) pickView.gameObject.SetActive(false);
+            if (partyChips != null) partyChips.gameObject.SetActive(false);
         }
 
         /// <summary>Hàng quá dài thì thu nhỏ cho vừa khung. Hai hàng thu cùng tỉ lệ để lá ở hàng trên / dưới to bằng nhau.</summary>
@@ -275,7 +291,7 @@ namespace RunMap
 
         public void OpenShop(Action close)
         {
-            Begin("Shop", close);
+            Begin("Shop", close, "shop");
             stock.Clear();
             removalUsed = false;
             foreach (var c in PickCards(shopCardCount))
@@ -304,7 +320,7 @@ namespace RunMap
                     RunState.Deck.Remove(c);
                     removalUsed = true;
                     ShowShop();
-                }, ShowShop), shopRemovePrice);
+                }, ShowShop), shopRemovePrice, icon: UiArt.Icon("opt_remove"));
             if (removalUsed || RunState.Deck == null || RunState.Deck.Count <= minDeckSize) remove.button.interactable = false;
             ShowLeave("Leave");
             RefreshGold();
@@ -325,7 +341,7 @@ namespace RunMap
 
             if (it.card != null)
             {
-                RunState.Deck?.Add(it.card.Clone());
+                RunState.AddCard(it.card.Clone());
                 Sfx.Play(Sfx.CardPlay);
                 hintText.text = $"{it.card.title} added to your deck";
             }
@@ -342,6 +358,8 @@ namespace RunMap
             if (it.priceText)
             {
                 it.priceText.text = "SOLD";
+                var coin = it.priceText.GetComponent<IconLabel>();
+                if (coin != null) coin.Remove();
                 it.priceText.color = new Color(0.55f, 0.55f, 0.6f);
             }
         }
@@ -350,7 +368,7 @@ namespace RunMap
 
         public void OpenChest(string title, Action close)
         {
-            Begin(title, close);
+            Begin(title, close, "treasure");
             hintText.text = "Click the chest to open it";
             chestButton.gameObject.SetActive(true);
             chestButton.interactable = true;
@@ -375,7 +393,7 @@ namespace RunMap
             }
 
             int gold = GameRng.Range(chestGoldMin, chestGoldMax + 1);
-            RunState.Gold += gold;
+            RunState.EarnGold(gold);
             Sfx.Play(Sfx.Coins);
             RefreshGold();
             hintText.text = $"<color=#FFD24D>+{gold} Gold</color>";
@@ -399,7 +417,7 @@ namespace RunMap
                 foreach (var c in PickCards(chestCardChoices))
                     AddCard(c, 0, it =>
                     {
-                        RunState.Deck?.Add(it.card.Clone());
+                        RunState.AddCard(it.card.Clone());
                         Sfx.Play(Sfx.CardPlay);
                         Close();
                     });
@@ -412,12 +430,12 @@ namespace RunMap
         /// <summary>Thắng trận: chọn 1 trong 3 lá để thêm vào bộ bài, hoặc Skip.</summary>
         public void OpenCardReward(Action close)
         {
-            Begin("Card Reward", close);
+            Begin("Card Reward", close, "reward");
             hintText.text = "Pick one card to add to your deck";
             foreach (var c in PickCards(chestCardChoices))
                 AddCard(c, 0, it =>
                 {
-                    RunState.Deck?.Add(it.card.Clone());
+                    RunState.AddCard(it.card.Clone());
                     Sfx.Play(Sfx.CardPlay);
                     Close();
                 });
@@ -427,7 +445,7 @@ namespace RunMap
         /// <summary>Đồ rơi trên màn thắng trận: bấm món đồ để chọn người mặc, Skip để bỏ.</summary>
         public void OpenLoot(EquipmentData item, Action close)
         {
-            Begin("Loot", close);
+            Begin("Loot", close, "loot");
             hintText.text = "Click the item to equip it";
             AddGear(item, 0, it =>
             {
@@ -442,7 +460,7 @@ namespace RunMap
         /// <summary>Rest Site: chọn 1 trong 3 — Epiphany (nâng cấp bài), Rest (hồi máu), Therapy (giảm Sanity).</summary>
         public void OpenRest(Action close)
         {
-            Begin("Rest Site", close);
+            Begin("Rest Site", close, "rest");
             RestMenu();
             ShowLeave("Leave");
         }
@@ -452,18 +470,27 @@ namespace RunMap
             ClearItems();
             titleText.text = "Rest Site";
             hintText.text = RestStatus();
-            AddOption("Epiphany", "Awaken one card", () => OpenEpiphany(0, RestMenu));
+            ShowParty();
+            AddOption("Epiphany", "Awaken one card", () => OpenEpiphany(0, RestMenu), icon: UiArt.Icon("opt_epiphany"));
             AddOption("Rest", $"Heal {RunState.RestHealRatio:P0} max HP", () =>
             {
                 RunState.RestHeal();
                 Close();
-            });
+            }, icon: UiArt.Icon("opt_rest"));
             AddOption("Therapy", $"All heroes -{RunState.TherapyRelief:P0} Sanity, -1 Scar", () =>
             {
                 RunState.RelieveSanity(RunState.TherapyRelief);
                 RunState.HealScars(1);
                 Close();
-            });
+            }, icon: UiArt.Icon("opt_therapy"));
+        }
+
+        /// <summary>Thanh Sanity 3 hero ngay dưới dòng trạng thái (Rest, Chapel).</summary>
+        void ShowParty()
+        {
+            if (RunState.Sanity == null) return;
+            partyChips.gameObject.SetActive(true);
+            partyChips.Refresh();
         }
 
         /// <summary>Máu và Sanity hiện tại để người chơi cân nhắc.</summary>
@@ -481,14 +508,26 @@ namespace RunMap
             (RunState.ScarCount(i) > 0 ? $" <color=#FF8A8A>{RunState.ScarCount(i)} Scar{(RunState.ScarCount(i) > 1 ? "s" : "")}</color>" : "");
 
         /// <summary>Nút lựa chọn = bản sao nút Leave, xếp trong hàng bài. Không đủ Gold thì nút mờ.</summary>
-        Item AddOption(string title, string desc, Action onClick, int price = 0, Transform row = null)
+        /// <summary>icon: hình trên đầu nút (Resources/UI/Icons/opt_*, chân dung, đồng xu), null = chỉ có chữ.</summary>
+        Item AddOption(string title, string desc, Action onClick, int price = 0, Transform row = null, Sprite icon = null)
         {
             var b = Instantiate(leaveButton, row != null ? row : cardRow);
             b.gameObject.SetActive(true); // nút Leave gốc thường đang bị Begin() ẩn, bản sao ẩn theo
             b.onClick.RemoveAllListeners();
             ((RectTransform)b.transform).sizeDelta = new Vector2(380f, 200f);
-            b.GetComponentInChildren<TMP_Text>().text =
-                string.IsNullOrEmpty(desc) ? $"<b>{title}</b>" : $"<b>{title}</b>\n<size=65%>{desc}</size>";
+            var label = b.GetComponentInChildren<TMP_Text>();
+            label.text = string.IsNullOrEmpty(desc) ? $"<b>{title}</b>" : $"<b>{title}</b>\n<size=65%>{desc}</size>";
+            // chữ dài (Steal the offerings, Meditate...) tự co lại thay vì tràn ra khung
+            label.enableAutoSizing = true;
+            label.fontSizeMax = label.fontSize;
+            label.fontSizeMin = 16f;
+            label.margin = new Vector4(16f, 6f, 16f, 6f);
+            if (icon != null)
+            {
+                UiArt.Picture(UiKit.Rect(b.transform, "OptionIcon", new Vector2(0.5f, 1f), new Vector2(0, -16), new Vector2(76, 76)), icon);
+                var lt = label.rectTransform;
+                lt.offsetMax = new Vector2(lt.offsetMax.x, -88f);
+            }
             var it = new Item { go = b.gameObject, button = b };
             Add(it, _ => onClick());
             b.interactable = RunState.Gold >= price;
@@ -568,10 +607,10 @@ namespace RunMap
 
         void OpenCoinFlip(Action close)
         {
-            Begin("The Coin Tosser", close);
+            Begin("The Coin Tosser", close, "event_coin");
             hintText.text = "A masked stranger spins a coin. \"Care to wager?\"";
             foreach (int bet in coinBets)
-                AddOption($"Bet {bet} Gold", "Win: double it", () => { if (Pay(bet)) CallSide(bet, 0); }, bet);
+                AddOption($"Bet {bet} Gold", "Win: double it", () => { if (Pay(bet)) CallSide(bet, 0); }, bet, icon: UiArt.Icon("opt_bet"));
             ShowLeave("Leave");
         }
 
@@ -581,8 +620,8 @@ namespace RunMap
             ClearItems();
             leaveButton.gameObject.SetActive(false);
             hintText.text = $"On the table: <color=#FFD24D>{pot} Gold</color>. Call it!";
-            AddOption("Heads", "Sun", () => StartCoroutine(Flip(pot, doubles, true)));
-            AddOption("Tails", "Moon", () => StartCoroutine(Flip(pot, doubles, false)));
+            AddOption("Heads", "Sun", () => StartCoroutine(Flip(pot, doubles, true)), icon: CoinArt.Heads);
+            AddOption("Tails", "Moon", () => StartCoroutine(Flip(pot, doubles, false)), icon: CoinArt.Tails);
         }
 
         IEnumerator Flip(int pot, int doubles, bool callHeads)
@@ -625,12 +664,12 @@ namespace RunMap
                 hintText.text = $"<color=#7CFC7C>{side}! The pot is now {pot} Gold.</color>";
                 AddOption("Cash out", $"Take {pot} Gold", () =>
                 {
-                    RunState.Gold += pot;
+                    RunState.EarnGold(pot);
                     RefreshGold();
                     Close();
-                });
+                }, icon: UiArt.Icon("opt_cashout"));
                 if (doubles < coinMaxDoubles)
-                    AddOption("Double or nothing", $"Risk {pot} to win {pot * 2}", () => CallSide(pot, doubles + 1));
+                    AddOption("Double or nothing", $"Risk {pot} to win {pot * 2}", () => CallSide(pot, doubles + 1), icon: UiArt.Icon("opt_double"));
             }
             else
             {
@@ -645,7 +684,7 @@ namespace RunMap
 
         void OpenChapel(Action close)
         {
-            Begin("Ruined Chapel", close);
+            Begin("Ruined Chapel", close, "event_chapel");
             ChapelMenu();
             ShowLeave("Leave");
         }
@@ -655,6 +694,7 @@ namespace RunMap
             ClearItems();
             titleText.text = "Ruined Chapel";
             hintText.text = RestStatus();
+            ShowParty();
             AddOption("Pray", $"{prayPrice} Gold: one hero -{prayRelief:P0} Sanity, remove all Scars",
                 () => PickHero(h => RunState.Sanity[h] > 0f || RunState.ScarCount(h) > 0, h =>
                 {
@@ -662,20 +702,20 @@ namespace RunMap
                     RunState.RelieveSanity(prayRelief, h);
                     RunState.HealScars(RunState.MaxScars, h);
                     Close();
-                }), prayPrice);
+                }), prayPrice, icon: UiArt.Icon("opt_pray"));
             AddOption("Exorcism", $"{curePrice} Gold: cure one INSANE hero",
                 () => PickHero(h => RunState.Insane[h], h =>
                 {
                     if (!Pay(curePrice)) return;
                     RunState.CureInsane(h);
                     Close();
-                }), curePrice);
+                }), curePrice, icon: UiArt.Icon("opt_exorcism"));
             AddOption("Steal the offerings", $"+{stealGold} Gold, all heroes +{stealSanity:P0} Sanity", () =>
             {
-                RunState.Gold += stealGold;
+                RunState.EarnGold(stealGold);
                 for (int h = 0; h < HeroInfo.Count; h++) RunState.RaiseSanity(h, stealSanity);
                 Close();
-            });
+            }, icon: UiArt.Icon("opt_steal"));
         }
 
         void PickHero(Func<int, bool> eligible, Action<int> onPick)
@@ -690,7 +730,8 @@ namespace RunMap
             }
             ClearItems();
             hintText.text = "Choose a hero";
-            foreach (int h in heroes) AddOption(HeroInfo.Name((Hero)h), SanityLabel(h), () => onPick(h));
+            ShowParty();
+            foreach (int h in heroes) AddOption(HeroInfo.Name((Hero)h), SanityLabel(h), () => onPick(h), icon: ArtLibrary.Portrait((Hero)h));
             AddOption("Back", "", ChapelMenu);
         }
 
@@ -698,7 +739,7 @@ namespace RunMap
 
         void OpenSmith(Action close)
         {
-            Begin("Memory Smith", close);
+            Begin("Memory Smith", close, "event_smith");
             SmithMenu();
             ShowLeave("Leave");
         }
@@ -709,22 +750,22 @@ namespace RunMap
             titleText.text = "Memory Smith";
             hintText.text = "\"Every card remembers what it could become.\"";
             AddOption("Awaken", $"{smithEpiphanyPrice} Gold: Epiphany one card",
-                () => OpenEpiphany(smithEpiphanyPrice, SmithMenu), smithEpiphanyPrice);
+                () => OpenEpiphany(smithEpiphanyPrice, SmithMenu), smithEpiphanyPrice, icon: UiArt.Icon("opt_awaken"));
             AddOption("Meditate", $"{smithMeditatePrice} Gold: re-awaken one awakened card",
-                () => OpenEpiphany(smithMeditatePrice, SmithMenu, true), smithMeditatePrice);
+                () => OpenEpiphany(smithMeditatePrice, SmithMenu, true), smithMeditatePrice, icon: UiArt.Icon("opt_meditate"));
             var forget = AddOption("Forget", $"{smithRemovePrice} Gold: remove one card", () => PickDeckCard("Choose a card to remove", c =>
             {
                 if (!Pay(smithRemovePrice)) return;
                 RunState.Deck.Remove(c);
                 Close();
-            }, SmithMenu), smithRemovePrice);
+            }, SmithMenu), smithRemovePrice, icon: UiArt.Icon("opt_forget"));
             if (RunState.Deck == null || RunState.Deck.Count <= minDeckSize) forget.button.interactable = false;
             AddOption("Echo", $"{smithCopyPrice} Gold: duplicate one card", () => PickDeckCard("Choose a card to duplicate", c =>
             {
                 if (!Pay(smithCopyPrice)) return;
-                RunState.Deck.Add(c.Clone());
+                RunState.AddCard(c.Clone());
                 Close();
-            }, SmithMenu), smithCopyPrice);
+            }, SmithMenu), smithCopyPrice, icon: UiArt.Icon("opt_echo"));
         }
 
         /// <summary>Hiện các lá trong deck (mỗi tên 1 lần), bấm để chọn; Back quay về back.</summary>
@@ -743,6 +784,7 @@ namespace RunMap
         void OpenChooser(EquipmentData item, Action after)
         {
             chooser.SetActive(true);
+            chooserBackdrop.Show("chooser");
             chooserTitle.text = $"Equip <color=#{ColorUtility.ToHtmlStringRGB(item.TierColor)}>{item.name}</color> on";
             chooserStats.text = $"{EquipmentData.SlotName(item.slot)}  ·  {item.Stats().Replace("\n", "  ·  ")}";
             GearSlotView.FitText(chooserStats);
@@ -760,8 +802,18 @@ namespace RunMap
                 var cur = RunState.GearOf(hero)[item.slot];
                 col.current.Show(cur, item.slot);
                 bool ok = item.CanEquip(hero);
+                // Ô gợi ý của prefab rộng 440 > ruột khung cột (460 trừ viền ~20 mỗi bên): thu về 400, cao 2 dòng,
+                // dòng 2 là chỉ số thay đổi; dài quá thì chữ tự co
+                string delta = StatDelta(item, cur);
+                var hint = col.hintText.rectTransform;
+                hint.sizeDelta = new Vector2(400f, 70f);
+                hint.anchoredPosition = new Vector2(hint.anchoredPosition.x, -200f);
+                col.hintText.textWrappingMode = TextWrappingModes.Normal;
+                col.hintText.enableAutoSizing = true;
+                col.hintText.fontSizeMax = 28f;
+                col.hintText.fontSizeMin = 14f;
                 col.hintText.text = !ok ? $"<color=#FF9090>{HeroInfo.Name(item.only.Value)} only</color>"
-                                  : cur == null ? "Click to equip" : "Click to replace";
+                                  : (cur == null ? "Click to equip" : "Click to replace") + (delta.Length > 0 ? $"\n<size=85%>{delta}</size>" : "");
                 col.button.interactable = ok;
                 col.button.onClick.RemoveAllListeners();
                 col.button.onClick.AddListener(() =>
@@ -778,6 +830,23 @@ namespace RunMap
                 chooser.SetActive(false);
                 after();
             });
+        }
+
+        /// <summary>Chỉ số thay đổi khi thay cur bằng next: "+1 Damage" xanh, "-2 Block" đỏ; rỗng nếu như nhau.</summary>
+        internal static string StatDelta(EquipmentData next, EquipmentData cur)
+        {
+            var parts = new List<string>();
+            void Add(float d, string text)
+            {
+                if (Mathf.Abs(d) < 0.0001f) return;
+                parts.Add($"<color={(d > 0 ? "#7CFC7C" : "#FF7070")}>{(d > 0 ? "+" : "")}{text}</color>");
+            }
+            Add(next.damage - (cur?.damage ?? 0), $"{next.damage - (cur?.damage ?? 0)} Damage");
+            Add(next.block - (cur?.block ?? 0), $"{next.block - (cur?.block ?? 0)} Block");
+            Add(next.hp - (cur?.hp ?? 0), $"{next.hp - (cur?.hp ?? 0)} Max HP");
+            float sr = next.sanityResist - (cur?.sanityResist ?? 0f);
+            Add(sr, $"{sr * 100f:0}% Sanity Resist");
+            return string.Join("  ", parts);
         }
 
         // ───────────────────────── Tiện ích ─────────────────────────
@@ -806,6 +875,7 @@ namespace RunMap
             {
                 it.priceText.gameObject.SetActive(it.price > 0);
                 it.priceText.text = $"{it.price} Gold";
+                UiArt.AddIcon(it.priceText, "gold", 34);
             }
             it.button.onClick.AddListener(() => { if (!it.sold) onClick(it); });
             items.Add(it);

@@ -9,7 +9,8 @@ namespace GameUI
     public static class UiKit
     {
         /// <summary>Có màn phủ nào đang mở: Map / Combat bỏ qua chuột trên thế giới.</summary>
-        public static bool Blocking => PauseMenu.IsOpen || EquipmentScreen.IsOpen || DeckScreen.IsOpen || ConceptPopup.IsOpen;
+        public static bool Blocking => PauseMenu.IsOpen || EquipmentScreen.IsOpen || DeckScreen.IsOpen || ConceptPopup.IsOpen
+            || ConfirmDialog.IsOpen || RunSummary.IsOpen || InfoPages.IsOpen;
 
         /// <summary>Canvas phủ màn hình, cùng tỉ lệ 1920×1080 với các prefab UI.</summary>
         public static Canvas Canvas(string name, int order)

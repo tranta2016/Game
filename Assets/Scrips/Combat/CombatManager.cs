@@ -144,7 +144,7 @@ namespace Combat
         const float FloorY = -2.5f, UnitScale = 1.5f;
         const float AttackSfxVolume = 0.4f;   // tiếng đòn đánh của hero (thud) khá to, chỉnh tại đây
         static readonly Vector2 HeroSize = new Vector2(1.4f, 1.9f) * UnitScale;
-        Vector3 energyPos = new Vector3(0f, -5.2f, 0);          // số năng lượng sát mép đáy, dưới dòng mô tả của lá bài
+        Vector3 energyPos = new Vector3(-8.75f, -1.5f, 0);      // ngay dưới chồng rút (đáy số đếm ~-0.95), trên cột Ultimate (đỉnh ~-2.05)
         Vector3 drawPilePos = new Vector3(-8.75f, -0.3f, 0);    // mép trái, ngang giữa (lùi vào để không bị cắt mép)
         Vector3 discardPilePos = new Vector3(8.75f, -0.3f, 0);  // mép phải, ngang giữa
 
@@ -152,6 +152,7 @@ namespace Combat
         readonly List<SpriteRenderer> ultFills = new List<SpriteRenderer>();
         readonly List<SpriteRenderer> ultSlots = new List<SpriteRenderer>();
         const float UltSegH = 0.55f, UltSegW = 0.42f, UltGap = 0.08f;
+        Rect ultGauge;   // khung thanh Ultimate (toạ độ world) để hiện tooltip
         readonly SpriteRenderer[] ultButtons = new SpriteRenderer[HeroInfo.Count];
         readonly SpriteRenderer[] ultFaces = new SpriteRenderer[HeroInfo.Count];
         readonly BoxCollider2D[] ultHitboxes = new BoxCollider2D[HeroInfo.Count];
@@ -163,6 +164,7 @@ namespace Combat
             Music.Play(Music.Combat);
             GameUI.EquipmentScreen.Spawn();
             GameUI.DeckScreen.Spawn();
+            GameUI.RunHud.SpawnCombat();   // nút Pause cạnh nút Deck
             GameUI.Hints.ClearQueue();
             dreadCards = new CardData[HeroInfo.Count];
             for (int i = 0; i < HeroInfo.Count; i++)
@@ -320,13 +322,17 @@ namespace Combat
         {
             var hud = new GameObject("HUD").transform;
 
-            // Năng lượng
-            // Số lớn giữa đáy, nằm trên các lá bài thường nhưng dưới lá đang được chọn/kéo
-            energyText = ShapeFactory.MakeText(hud, "EnergyText", "", 5f, GameUI.DungeonTheme.Torch,
-                energyPos, 90, new Vector2(3f, 1.2f), FontStyles.Bold);
-            // Không còn nền: viền đen để số vẫn đọc được khi đè lên lá bài
-            energyText.outlineWidth = 0.25f;
-            energyText.outlineColor = Color.black;
+            // Năng lượng: viên orb ngay dưới chồng rút, trên cột Ultimate
+            energyText = ShapeFactory.MakeText(hud, "EnergyText", "", 4.4f, Color.white,
+                energyPos, 90, new Vector2(1.6f, 0.9f), FontStyles.Bold);
+            // Có ảnh energy_orb (Resources/UI/Combat): số nâu đen trên orb vàng như số Energy trên lá bài
+            // (viền chữ TMP world-space không hiện nên chữ trắng chìm vào nền vàng); không có ảnh thì giữ chữ trắng
+            var orb = CombatArt.Get("energy_orb");
+            if (orb != null)
+            {
+                ShapeFactory.MakeSprite(hud, "EnergyOrb", orb, Color.white, CombatArt.Fit(orb, new Vector2(1.1f, 1.1f)), energyPos, 89);
+                energyText.color = new Color(0.14f, 0.06f, 0.02f);
+            }
 
             // Chồng bài rút / bỏ
             bool pileArt = CombatArt.Get("pile_draw") != null;
@@ -422,6 +428,7 @@ namespace Combat
 
             ShapeFactory.MakeSprite(root, "Frame", ShapeFactory.Plate, GameUI.DungeonTheme.StoneDark,
                 new Vector2(UltSegW + 0.16f, totalH + 0.16f), new Vector3(x, bottom + totalH / 2f, 0), 50);
+            ultGauge = new Rect(x - UltSegW / 2f - 0.08f, bottom - 0.08f, UltSegW + 0.16f, totalH + 0.16f);
 
             for (int i = 0; i < segments; i++)
             {
@@ -1143,6 +1150,7 @@ namespace Combat
             {
                 if (e.IsDead && e.Hitbox.enabled)
                 {
+                    RunState.Stats.enemiesSlain++;
                     e.HideIntent();
                     Sfx.Play(Sfx.EnemyDie);
                     StartCoroutine(e.FadeOut());
@@ -1590,7 +1598,7 @@ namespace Combat
             if (mouse == null || cam == null || state == State.Over || GameUI.UiKit.Blocking) return false;
             Vector3 mp = cam.ScreenToWorldPoint(mouse.position.ReadValue());
             mp.z = 0;
-            string info = party != null ? party.StatusTipAt(mp) : null;
+            string info = UltTipAt(mp) ?? (party != null ? party.StatusTipAt(mp) : null);
             foreach (var e in enemies)
             {
                 if (info != null) break;
@@ -1611,6 +1619,25 @@ namespace Combat
             float top = Mathf.Min(mp.y + 0.2f, 5.3f);
             tipBg.transform.position = new Vector3(x, Mathf.Max(top - h / 2f, -5.3f + h / 2f), 0);
             return true;
+        }
+
+        /// <summary>Giải thích thanh Ultimate / nút chân dung khi rê chuột (trước đây không có nhãn).</summary>
+        string UltTipAt(Vector3 mp)
+        {
+            if (heroes == null) return null;
+            string bar = $"<b>Ultimate</b>  {ultPoints:0.#} / {ultMax:0} points\nFills every turn, with every card and every kill.";
+            if (ultGauge.Contains(mp)) return bar;
+            for (int i = 0; i < HeroInfo.Count; i++)
+            {
+                if (ultHitboxes[i] == null || !ultHitboxes[i].OverlapPoint(mp)) continue;
+                var h = heroes[i];
+                string state = h.insane ? "<color=#E080FF>Locked while INSANE.</color>"
+                    : h.freeUlt ? "<color=#FFD24A>Free: costs no points.</color>"
+                    : CanUseUlt(i) ? "<color=#7CFC7C>Ready - click to use.</color>"
+                    : $"Costs {UltCost(i):0.##} points.";
+                return $"<b>{HeroInfo.Name((Hero)i)}'s Ultimate</b>\n{state}\n\n{bar}";
+            }
+            return null;
         }
 
         void RefreshHint()
@@ -1817,7 +1844,7 @@ namespace Combat
 
         void RefreshUi()
         {
-            energyText.text = energy.ToString("00");
+            energyText.text = $"{energy}/{maxEnergy}";
             if (heroes != null) RefreshTargets();   // mục tiêu quái có thể đổi (Taunt, phase 2, quái chết)
             comboText.text = combo > 0 ? $"Combo {combo}" : "";
             drawText.text = drawPile.Count.ToString();
@@ -1892,6 +1919,37 @@ namespace Combat
         }
 #endif
 
+        /// <summary>
+        /// Chữ màn kết thúc trận. Có băng rôn (Resources/UI/Banners/&lt;banner&gt;): tiêu đề nằm gọn trong ô giữa khung,
+        /// các dòng chi tiết (Gold, rương, Loot, Click...) đặt bên dưới băng rôn chứ không đè lên khung.
+        /// Không có ảnh: tiêu đề và chi tiết chung một khối chữ như cũ.
+        /// </summary>
+        void ShowEndText(string title, string detail, string banner)
+        {
+            bool hasDetail = !string.IsNullOrEmpty(detail);
+            var art = GameUI.UiArt.Banner(banner);
+            if (art == null)
+            {
+                overlayText.text = hasDetail ? title + "\n" + detail : title;
+                return;
+            }
+            overlayText.text = title;
+            overlayText.transform.localPosition = new Vector3(0, hasDetail ? 1.2f : 0f, 0);
+            overlayText.ForceMeshUpdate();
+            var b = overlayText.textBounds;
+            float aspect = art.rect.width / art.rect.height;
+            // ô chữ trong khung: ~58% bề ngang, ~50% bề cao của ảnh (lấy hẹp hơn khung thật cho dư)
+            float w = Mathf.Max(b.size.x / 0.58f, b.size.y / 0.5f * aspect);
+            var size = new Vector2(w, w / aspect);
+            var center = overlayText.transform.localPosition + b.center;
+            ShapeFactory.MakeSprite(overlay.transform, "Banner", art, Color.white, size, center, 401);
+            overlayText.sortingOrder = 402;
+            if (!hasDetail) return;
+            var d = ShapeFactory.MakeText(overlay.transform, "Detail", detail, overlayText.fontSize, overlayText.color,
+                new Vector3(0, center.y - size.y / 2f - 0.15f - 1.4f, 0), 402, new Vector2(16f, 2.8f), FontStyles.Bold);
+            d.alignment = TextAlignmentOptions.Top;
+        }
+
         IEnumerator GameOver(bool won)
         {
             state = State.Busy;
@@ -1913,19 +1971,38 @@ namespace Combat
                 goldGain = GameRng.Range(goldMin, goldMax + 1);
                 bool elite = RunState.Current?.type == NodeType.Elite;
                 if (elite) { goldGain *= 2; RunState.PendingChest = true; }
-                RunState.Gold += goldGain;
+                RunState.EarnGold(goldGain);
+                RunState.Stats.battlesWon++;
+                if (elite) RunState.Stats.elitesWon++;
                 if (GameRng.Value < (elite ? eliteGearDropChance : gearDropChance))
                     loot = EquipmentLibrary.Pick(1, elite ? eliteGearDropTiers : gearDropTiers)[0];
             }
-            else if (RunState.Active) { RunState.Clear(); RunState.DeleteSave(); } // thua hoặc hạ Boss → lần về map sau sinh run mới (mở thẳng scene test thì không đụng file lưu)
+            var result = default(GameUI.RunSummary.Result);
+            bool runOver = !won || runWon;
+            if (runOver)
+            {
+                if (runWon) RunState.Stats.battlesWon++;
+                result = GameUI.RunSummary.Result.Capture(runWon);   // chụp số liệu trước khi Clear xoá run
+                if (RunState.Active) { RunState.Clear(); RunState.DeleteSave(); } // thua hoặc hạ Boss → lần về map sau sinh run mới (mở thẳng scene test thì không đụng file lưu)
+            }
 
             Sfx.Play(won ? Sfx.Victory : Sfx.Defeat);
             overlay.SetActive(true);
-            overlayText.text = runWon ? "RUN COMPLETE\n<size=40%>Click to start a new run</size>"
-                : won ? $"VICTORY\n<size=50%><color=#FFD24D>+{goldGain} Gold</color></size>\n<size=40%>Click to return to the map</size>"
-                : "DEFEAT\n<size=40%>Click to start a new run</size>";
+            string detail = won && !runWon
+                ? $"<size=50%><color=#FFD24D>+{goldGain} Gold</color></size>" +
+                  (RunState.PendingChest ? "\n<size=40%>A chest awaits on the map</size>" : "") +
+                  (loot != null ? $"\n<size=40%>Loot: <color=#{ColorUtility.ToHtmlStringRGB(loot.TierColor)}>{loot.name}</color></size>" : "") +
+                  "\n<size=40%>Click to return to the map</size>"
+                : "";
             overlayText.color = won ? new Color(1f, 0.85f, 0.3f) : new Color(1f, 0.4f, 0.35f);
-            yield return new WaitForSeconds(0.5f);
+            ShowEndText(runWon ? "RUN COMPLETE" : won ? "VICTORY" : "DEFEAT", detail, won ? (runWon ? "run_complete" : "victory") : "defeat");
+            yield return new WaitForSeconds(runOver ? 1.4f : 0.5f);
+            if (runOver)
+            {
+                state = State.Over;
+                GameUI.RunSummary.Show(result, LeaveCombat, () => SceneManager.LoadScene(GameUI.PauseMenu.MenuScene));
+                yield break;
+            }
             if (won && !runWon)
             {
                 // Thưởng sau trận: chọn 1 trong 3 lá (hoặc bỏ), rồi tới đồ rơi nếu có

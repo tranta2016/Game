@@ -37,6 +37,9 @@ namespace GameUI
                 "at Rest Sites and at the Memory Smith."),
         };
 
+        /// <summary>Tiêu đề và nội dung một khái niệm (How to Play dùng lại).</summary>
+        public static (string title, string body) Text(string id) => Texts[id];
+
         /// <summary>Test và bot tự chơi bật lên để bảng không dừng game.</summary>
         public static bool Suppressed;
         /// <summary>Khái niệm đang hiện, null = không có.</summary>
@@ -46,6 +49,7 @@ namespace GameUI
         static readonly Queue<string> queue = new Queue<string>();
         static GameObject root;
         static TMP_Text titleText, bodyText;
+        static UnityEngine.UI.Image badge;
 
         public static string Key(string id) => "concept_" + id;
 
@@ -83,6 +87,9 @@ namespace GameUI
             if (root == null) Build();
             titleText.text = Texts[id].title;
             bodyText.text = Texts[id].body;
+            var art = UiArt.Icon("concept_" + id);   // huy hiệu trên mép khung, không có ảnh thì ẩn
+            badge.sprite = art;
+            badge.enabled = art != null;
             root.SetActive(true);
             Time.timeScale = 0f;
         }
@@ -104,6 +111,7 @@ namespace GameUI
             bodyText.fontSizeMax = 32;
             UiKit.Button(panel, "Got it", new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(260, 70), Dismiss);
             DungeonTheme.Skin(canvas.transform);
+            badge = UiArt.Picture(UiKit.Rect(panel, "ConceptIcon", new Vector2(0.5f, 1), new Vector2(0, 70), new Vector2(120, 120)), null);
         }
     }
 }

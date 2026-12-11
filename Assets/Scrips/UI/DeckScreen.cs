@@ -26,6 +26,11 @@ namespace GameUI
         RectTransform viewport, content;
         ScrollRect scroll;
         CardUiView template;
+        static readonly string[] TabNames = { "All", "Kael", "Brann", "Lyra", "Other" };
+        TextMeshProUGUI[] tabLabels;
+        List<CardData> shown = new List<CardData>();
+        string heading;
+        int tab;   // 0 = tất cả, 1..3 = Kael / Brann / Lyra, 4 = Neutral + lá xấu
 
         // trên Equipment (500), dưới ConceptPopup (900) và Pause (1000)
         public static void Spawn() => UiKit.Canvas("DeckScreen", 600).gameObject.AddComponent<DeckScreen>();
@@ -49,7 +54,18 @@ namespace GameUI
                 "", 56, FontStyles.Bold);
             empty = UiKit.Text(UiKit.Fill(page.transform, "Empty"), "No cards", 40);
 
-            viewport = UiKit.Fill(page.transform, "Viewport", new Vector4(120, 130, 120, 140));
+            // Tab lọc theo hero ngay dưới tiêu đề
+            tabLabels = new TextMeshProUGUI[TabNames.Length];
+            for (int i = 0; i < TabNames.Length; i++)
+            {
+                int k = i;
+                var b = UiKit.Button(page.transform, TabNames[i], new Vector2(0.5f, 1), new Vector2((i - 2) * 175, -128), new Vector2(160, 50),
+                    () => { tab = k; Refill(); });
+                tabLabels[i] = b.GetComponentInChildren<TextMeshProUGUI>();
+                tabLabels[i].fontSize = 26;
+            }
+
+            viewport = UiKit.Fill(page.transform, "Viewport", new Vector4(120, 190, 120, 140));
             viewport.gameObject.AddComponent<RectMask2D>();
             content = UiKit.Rect(viewport, "Content", new Vector2(0.5f, 1), Vector2.zero, Vector2.zero);
             content.anchorMin = new Vector2(0, 1);   // ngang theo viewport, cao theo nội dung
@@ -67,6 +83,8 @@ namespace GameUI
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 60;
+            scroll.verticalScrollbar = BuildScrollbar();
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
             UiKit.Button(page.transform, "Return", new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(260, 70), Close);
 
@@ -79,6 +97,25 @@ namespace GameUI
             page.SetActive(false);
         }
 
+        /// <summary>Thanh cuộn dọc sát mép phải khung lá (rãnh đá tối, tay nắm đồng), tự ẩn khi lá vừa một màn.</summary>
+        Scrollbar BuildScrollbar()
+        {
+            var track = UiKit.Fill(page.transform, "Scrollbar", new Vector4(1800, 190, 90, 140));
+            var bg = UiKit.Image(track, DungeonTheme.StoneDark);
+            bg.sprite = ShapeFactory.Plate;
+            bg.type = Image.Type.Sliced;
+            var area = UiKit.Fill(track, "Sliding Area", new Vector4(4, 4, 4, 4));
+            var handle = UiKit.Fill(area, "Handle");
+            var hi = UiKit.Image(handle, DungeonTheme.Bronze);
+            hi.sprite = ShapeFactory.Plate;
+            hi.type = Image.Type.Sliced;
+            var sb = track.gameObject.AddComponent<Scrollbar>();
+            sb.handleRect = handle;
+            sb.targetGraphic = hi;
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            return sb;
+        }
+
         void OnDestroy()
         {
             IsOpen = false;
@@ -88,8 +125,19 @@ namespace GameUI
         void Open(string heading, IEnumerable<CardData> cards)
         {
             if (PauseMenu.IsOpen || ConceptPopup.IsOpen) return;
+            this.heading = heading;
+            shown = new List<CardData>(cards);
+            tab = 0;
             // bật trước khi tạo lá: chữ TMP dưới cha đang tắt chưa khởi tạo, CardUiView.Show đặt outline sẽ NullReference
             page.SetActive(true);
+            Refill();
+        }
+
+        /// <summary>Dựng lại lưới theo tab đang chọn.</summary>
+        void Refill()
+        {
+            for (int i = 0; i < tabLabels.Length; i++) tabLabels[i].color = i == tab ? DungeonTheme.Torch : DungeonTheme.Parchment;
+            var cards = shown.Where(c => tab == 0 || (tab < TabNames.Length - 1 ? GroupOf(c) == tab - 1 : GroupOf(c) >= HeroInfo.Count));
             for (int i = content.childCount - 1; i >= 0; i--)
             {
                 var old = content.GetChild(i).gameObject;
@@ -133,11 +181,13 @@ namespace GameUI
             IsOpen = false;
         }
 
+        /// <summary>0..2 = hero chủ lá, 3 = Neutral, 4 = lá xấu (Brine, Curse).</summary>
+        static int GroupOf(CardData c) => c.isDebuff || c.type == CardType.Curse ? HeroInfo.Count + 1
+            : c.neutral ? HeroInfo.Count : (int)c.owner;
+
         /// <summary>Nhóm theo thứ tự Kael, Brann, Lyra, Neutral rồi lá xấu (Brine, Curse); trong nhóm xếp theo Energy rồi tên.</summary>
         internal static List<(string label, Color color, List<CardData> cards)> Groups(IEnumerable<CardData> cards)
         {
-            int GroupOf(CardData c) => c.isDebuff || c.type == CardType.Curse ? HeroInfo.Count + 1
-                : c.neutral ? HeroInfo.Count : (int)c.owner;
             return cards.OrderBy(c => c.cost).ThenBy(c => c.title)
                 .GroupBy(GroupOf).OrderBy(g => g.Key)
                 .Select(g => g.Key < HeroInfo.Count

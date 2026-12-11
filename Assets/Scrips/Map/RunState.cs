@@ -20,6 +20,15 @@ namespace RunMap
         public static float[] Sanity;       // theo thứ tự Hero, tỉ lệ 0..1 của Sanity tối đa; null = chưa có run
         public static bool[] Insane;        // INSANE giữ sang trận sau cho tới khi Sanity về 0
         public static int[] Scars;          // vết sẹo theo Hero: +1 mỗi lần phát điên, tối đa MaxScars
+        public static RunStats Stats = new RunStats();   // cho màn tổng kết run
+
+        /// <summary>Số liệu cả run, lưu cùng save (save cũ không có thì JsonUtility tạo bản rỗng).</summary>
+        [System.Serializable]
+        public class RunStats
+        {
+            public int battlesWon, elitesWon, enemiesSlain, goldEarned, cardsAdded;
+            public float seconds;
+        }
 
         public const float SanityRecoverPerNode = 0.05f; // mỗi node đi qua: -5% Sanity (bot: 10% thì Sanity không bao giờ đọng lại)
         public const int MaxScars = 3;
@@ -75,6 +84,7 @@ namespace RunMap
             Sanity = new float[HeroInfo.Count];
             Insane = new bool[HeroInfo.Count];
             Scars = new int[HeroInfo.Count];
+            Stats = new RunStats();
         }
 
         /// <summary>Đi qua một node: mỗi hero hồi SanityRecoverPerNode nhưng không xuống dưới mức sẹo (Scars × ScarFloor).</summary>
@@ -140,6 +150,21 @@ namespace RunMap
             PartyHp = UnityEngine.Mathf.Min(PartyMaxHp, PartyHp + UnityEngine.Mathf.RoundToInt(PartyMaxHp * RestHealRatio));
         }
 
+        /// <summary>Nhận Gold (thưởng trận, rương, sự kiện), đếm vào số liệu run.</summary>
+        public static void EarnGold(int amount)
+        {
+            Gold += amount;
+            Stats.goldEarned += amount;
+        }
+
+        /// <summary>Thêm lá vào bộ bài (thưởng, mua, nhân bản), đếm vào số liệu run.</summary>
+        public static void AddCard(CardData c)
+        {
+            if (Deck == null) return;
+            Deck.Add(c);
+            Stats.cardsAdded++;
+        }
+
         public static HeroGear GearOf(Hero h) => Gear != null ? Gear[(int)h] : HeroGear.None;
 
         public static int TotalGearHp()
@@ -188,6 +213,7 @@ namespace RunMap
             Sanity = null;
             Insane = null;
             Scars = null;
+            Stats = new RunStats();
         }
 
         // ───────────────────────── Lưu / Continue ─────────────────────────
@@ -220,6 +246,7 @@ namespace RunMap
             public bool[] insane;
             public int[] scars;                            // save cũ không có: coi như chưa có sẹo
             public float unknownMonster, unknownShop, unknownTreasure;
+            public RunStats stats;
         }
 
         /// <summary>Seed random của một phòng; salt tách các lần tung khác nhau trong cùng phòng (vd rương sau Elite).</summary>
@@ -236,7 +263,7 @@ namespace RunMap
                 partyHp = PartyHp, partyMaxHp = PartyMaxHp, gold = Gold, pendingChest = PendingChest,
                 deck = Deck, sanity = Sanity, insane = Insane, scars = Scars,
                 unknownMonster = unknownMonster, unknownShop = unknownShop, unknownTreasure = unknownTreasure,
-                gear = new string[HeroInfo.Count * 3],
+                gear = new string[HeroInfo.Count * 3], stats = Stats,
             };
             foreach (var floor in Map.floors)
                 foreach (var n in floor)
@@ -293,6 +320,7 @@ namespace RunMap
             Sanity = d.sanity; Insane = d.insane;
             Scars = d.scars != null && d.scars.Length == HeroInfo.Count ? d.scars : new int[HeroInfo.Count];
             unknownMonster = d.unknownMonster; unknownShop = d.unknownShop; unknownTreasure = d.unknownTreasure;
+            Stats = d.stats ?? new RunStats();
             return true;
         }
 

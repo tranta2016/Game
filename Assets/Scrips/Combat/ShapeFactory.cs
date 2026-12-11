@@ -137,14 +137,18 @@ namespace Combat
         /// </summary>
         public static void UseWhiteFace(TMP_Text t)
         {
-            if (_whiteFontMat == null && t.fontSharedMaterial != null)
+            if (t.font == null || t.font.material == null) return;
+            // mỗi font một bản: material dính atlas của font, dùng nhầm font khác thì chữ vỡ
+            if (!whiteFaces.TryGetValue(t.font, out var m) || m == null)
             {
-                _whiteFontMat = new Material(t.fontSharedMaterial) { name = "Code Text (white face)" };
-                _whiteFontMat.SetColor(ShaderUtilities.ID_FaceColor, Color.white);
+                m = new Material(t.font.material) { name = "Code Text (white face)" };
+                m.SetColor(ShaderUtilities.ID_FaceColor, Color.white);
+                whiteFaces[t.font] = m;
             }
-            if (_whiteFontMat != null) t.fontSharedMaterial = _whiteFontMat;
+            t.fontSharedMaterial = m;
         }
 
-        static Material _whiteFontMat;
+        static readonly System.Collections.Generic.Dictionary<TMP_FontAsset, Material> whiteFaces =
+            new System.Collections.Generic.Dictionary<TMP_FontAsset, Material>();
     }
 }
